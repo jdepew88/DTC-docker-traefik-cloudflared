@@ -711,3 +711,7 @@ ol.gsteps li { margin: .45rem 0; }
 .prov-draft h3, #prov-review h3, #prov-result h3 { margin-top: 1.1rem; }
 #prov-ai-preview pre { max-height: 18rem; overflow: auto; white-space: pre-wrap; word-break: break-word; }
 #prov-findings label.check { display: inline-flex; margin-left: .5rem; }
+/* Claude Code page: image references with digests and file paths wrap inside their card. */
+.agent-req li, .agent-req dd, .agent-req p { overflow-wrap: anywhere; min-width: 0; }
+.agent-req { min-width: 0; }
+.agent-confirm { margin-top: .8rem; }
