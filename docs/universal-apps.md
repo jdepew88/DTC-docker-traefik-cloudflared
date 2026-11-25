@@ -7,6 +7,9 @@ what works today and what does not.
 
 Status: implemented and tested on Windows 11 with Docker Desktop (WSL2) only, like the rest of the manager.
 
+The **Add application** page (`docs/onboarding.md`) is the single entry point over this engine (discover, install,
+connect a service outside Docker); first-run setup is described in `docs/initialization.md`.
+
 ## 1. Architecture audit and gap analysis
 
 The audit traced every component listed in the assignment. Most of the pipeline already treated imported and curated

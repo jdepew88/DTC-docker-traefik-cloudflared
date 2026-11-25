@@ -53,7 +53,7 @@ $catalogDir = Join-Path $repo 'catalog'
 $apps = @(Get-CatalogApps -CatalogDir $catalogDir)
 $ids = @($apps | ForEach-Object { $_.id })
 $expected = @('echo', 'uptime-kuma', 'jellyfin', 'portainer', 'arcane', 'authelia', 'authentik', 'traefik-manager', 'homepage', 'lldap', 'openldap', 'postgresql', 'redis', 'rocketchat', 'immich', 'dispatcharr', 'dispatcharr-modular', 'channels-dvr', 'watchtower', 'whats-up-docker', 'diun',
-  'dozzle', 'crowdsec', 'pihole', 'vaultwarden', 'plex', 'mediafusion', 'romm', 'shinobi', 'nextcloud', 'paperless-ngx', 'filebrowser', 'gitea', 'n8n', 'mealie', 'hfs')
+  'dozzle', 'crowdsec', 'pihole', 'vaultwarden', 'plex', 'mediafusion', 'romm', 'shinobi', 'nextcloud', 'paperless-ngx', 'filebrowser', 'gitea', 'n8n', 'mealie', 'hfs', 'apache-guacamole')
 # Explicitly excluded from the curated catalog (never offered, never a dependency choice).
 $excluded = @('prowlarr', 'sonarr', 'radarr')
 Test-Condition 'catalog: Prowlarr, Sonarr and Radarr are not in the catalog, and Watchtower is not offered' (-not @($ids | Where-Object { $excluded -contains $_ }).Count -and (Get-ManifestAvailability (@($apps | Where-Object { $_.id -eq 'watchtower' })[0].manifest)) -ne 'offered' -and -not @($apps | Where-Object { $_.manifest -and ((@($_.manifest.PSObject.Properties | Where-Object { $_.Name -eq 'services' }).Count -and @($_.manifest.services.PSObject.Properties | Where-Object { [string]$_.Value.image -match 'prowlarr|sonarr|radarr|watchtower' }).Count) -or ([string]$(if ($_.manifest.PSObject.Properties['dependencies']) { $_.manifest.dependencies }) -match '(?i)prowlarr|sonarr|radarr')) }).Count) ''
@@ -62,7 +62,7 @@ $bad = @($apps | Where-Object { @($_.errors).Count } | ForEach-Object { "$($_.id
 Test-Condition 'catalog: every shipped manifest is valid (pinned digests, licence, https docs, one primary port)' ($bad.Count -eq 0) ($bad -join ' | ')
 $inst = @($apps | Where-Object { $_.manifest.installable })
 $listed = @($apps | Where-Object { -not $_.manifest.installable } | ForEach-Object { $_.id } | Sort-Object)
-Test-Condition 'catalog: unmaintained, beta or dependency-only entries are listed but not installable' ((($listed) -join ',') -eq 'postgresql,redis,shinobi,watchtower' -and $inst.Count -eq 32) ($listed -join ',')
+Test-Condition 'catalog: unmaintained, beta or dependency-only entries are listed but not installable' ((($listed) -join ',') -eq 'postgresql,redis,shinobi,watchtower' -and $inst.Count -eq 33) ($listed -join ',')
 Test-Condition 'catalog: Watchtower is marked deprecated with a reason and alternatives' ((Get-CatalogApps -CatalogDir $catalogDir | Where-Object { $_.id -eq 'watchtower' }).manifest.deprecated -and @((Get-CatalogApps -CatalogDir $catalogDir | Where-Object { $_.id -eq 'watchtower' }).manifest.alternatives) -contains 'whats-up-docker') ''
 Test-Condition 'catalog: authentik has no Redis service and its own PostgreSQL' (-not @((Get-CatalogApp $catalogDir 'authentik').services.PSObject.Properties | Where-Object { $_.Value.image -match 'redis|valkey' }).Count -and (Get-CatalogApp $catalogDir 'authentik').services.postgresql.stateful) ''
 Test-Condition 'catalog: Immich uses its own vector-enabled database image named immich-db, in a Docker volume' ((Get-CatalogApp $catalogDir 'immich').services.'immich-db'.image -match '^ghcr\.io/immich-app/postgres:.*vectorchord' -and @((Get-CatalogApp $catalogDir 'immich').services.'immich-db'.volumes)[0].kind -eq 'volume') ''

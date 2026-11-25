@@ -61,6 +61,9 @@ $script:ClientApps = [ordered]@{
   'gitea|forgejo|gitlab' = 'git over HTTPS uses the app''s own credentials; ForwardAuth blocks it. OIDC is supported natively.'
   'rocket-?chat|mattermost|synapse|matrix' = 'Chat clients and federation use their own authentication; ForwardAuth blocks them.'
   'paperless' = 'The mobile apps use the API token; ForwardAuth blocks them. OIDC is supported natively.'
+  'dispatcharr|threadfin|xteve|tvheadend|channels-?dvr|tuliprox|mediafusion|iptv' = 'IPTV players and media servers fetch playlists (M3U), guide data (EPG) and streams without a browser; ForwardAuth blocks them. Keep those clients on the LAN address, or keep the route local.'
+  'uptime-?kuma' = 'Public status pages and push monitors (/api/push/...) are called without a browser session; ForwardAuth blocks them.'
+  'n8n' = 'Webhooks (/webhook/...) are called by other services without a browser session; ForwardAuth blocks them.'
 }
 
 # Pure: whether generic ForwardAuth suits this application. Returns { forwardAuth: compatible | caution;

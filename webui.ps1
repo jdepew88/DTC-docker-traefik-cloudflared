@@ -86,6 +86,8 @@ Import-Module (Join-Path $here 'lib\AppContract.psm1') -Force
 Import-Module (Join-Path $here 'lib\Reconcile.psm1') -Force
 Import-Module (Join-Path $here 'lib\ExternalManagers.psm1') -Force
 Import-Module (Join-Path $here 'lib\Launcher.psm1') -Force
+Import-Module (Join-Path $here 'lib\AppOnboarding.psm1') -Force
+Import-Module (Join-Path $here 'lib\AppInitialization.psm1') -Force
 if (-not $CatalogDir) { $CatalogDir = Join-Path $here 'catalog' }
 Import-Module (Join-Path $here 'lib\LocalHttp.psm1') -Force
 Set-CloudflareApiBase $CloudflareApiBase
@@ -131,6 +133,8 @@ $State = @{
   AccessApps = $null
   ProvisionPlans = @{}
   IntegrationPlans = @{}
+  OnboardingPlans = @{}
+  InitPlans = @{}
   ManagerSnapshots = @{}
   AiEstimates = @{}
   Remembered = @{}
@@ -165,6 +169,7 @@ $StaticFiles = @{
   '/catalog.js' = @('catalog.js', 'text/javascript; charset=utf-8')
   '/provision.js' = @('provision.js', 'text/javascript; charset=utf-8')
   '/applications.js' = @('applications.js', 'text/javascript; charset=utf-8')
+  '/onboarding.js' = @('onboarding.js', 'text/javascript; charset=utf-8')
   '/credentials.js' = @('credentials.js', 'text/javascript; charset=utf-8')
   '/identity.js' = @('identity.js', 'text/javascript; charset=utf-8')
   '/routing.js' = @('routing.js', 'text/javascript; charset=utf-8')
@@ -412,6 +417,8 @@ function Get-ServiceFromBody($Body) {
     target = @{ type = $resolved.Type; host = $resolved.Host; port = (Get-Field $target 'port' 0); protocol = (Get-Field $target 'protocol' 'http'); tlsSkipVerify = [bool](Get-Field $target 'tlsSkipVerify' $false) }
     cloudflare = @{ publish = [bool](Get-Field (Get-Field $svc 'cloudflare' $null) 'publish' $true); access = [bool](Get-Field (Get-Field $svc 'cloudflare' $null) 'access' (-not $namesAuthentik)) }
   }
+  $bp = ([string](Get-Field $svc 'backendPath' '')).Trim().TrimEnd('/')
+  if ($bp) { $def.backendPath = $bp }
   # Sign-in (ForwardAuth): only when the request names it. A form that does not send 'auth' keeps whatever the
   # service had (Build-ChangePlan), so editing a protected service never silently removes its protection.
   $hasAuth = [bool]($svc.PSObject.Properties['auth'])
@@ -4928,8 +4935,14 @@ function Invoke-ProvisionPlan($Body) {
     }
   }
   if (-not $acks.ok) { foreach ($x in $acks.missing) { $null = $blockers.Add("Review and acknowledge: $(@($findings | Where-Object { $_.id -eq $x })[0].message)") } }
+  # First-run initialization (lib\AppInitialization.psm1): the recipe the manifest names, else one matching the web image.
+  $initRecipe = Get-ManifestInitializationRecipe $m
+  if ($initRecipe -and $access -eq 'public') {
+    if ($initRecipe.kind -eq 'manual' -and [bool]$initRecipe.defaultCredential.documented) { $null = $blockers.Add("$($initRecipe.application) starts with a documented default login ($($initRecipe.defaultCredential.user)) that DTC cannot change automatically. Install it with LAN access first, change that password, then publish it.") }
+  }
   $aiRuns = @(if ($d) { @(Get-Prop2 $d 'ai' @()) })
   $steps = @('Write the Compose project and start it (images pinned by digest; only the web port on 127.0.0.1)', 'Check that the containers and their dependencies are healthy and the web interface answers')
+  if ($initRecipe -and $initRecipe.kind -eq 'automated') { $steps += "Initialize $($initRecipe.application) privately: $($initRecipe.summary)" }
   if ($access -ne 'local') { $steps += "Add the Traefik route $hostname (explicit file-provider YAML)$(if ($access -eq 'public') { ', not public yet' })" }
   if ($auth -eq 'authentik') { $steps += 'Protect it with authentik (application, provider, owner-only access, outpost), then verify that anonymous visitors are sent to sign in' }
   if ($access -eq 'public') { $steps += "Publish $hostname through the existing Cloudflare Tunnel$(if ($auth -eq 'cloudflare-access') { ' behind Cloudflare Access' })" }
@@ -4940,10 +4953,12 @@ function Invoke-ProvisionPlan($Body) {
     foreach ($k in @($State.ProvisionPlans.Keys)) { if (((Get-Date) - $State.ProvisionPlans[$k].Created).TotalMinutes -gt 15) { $State.ProvisionPlans.Remove($k) } }
     $planId = New-SecretValue 8
     $State.ProvisionPlans[$planId] = [pscustomobject]@{ Created = (Get-Date); DraftId = $draftId; AppId = $appId; Imported = $imported; AppPlanId = $app.planId; Access = $access; Auth = $auth; Hostname = $hostname
-      Project = $app.project; Container = $app.container; Manifest = $m; Endpoint = [string]$identity.endpoint; CfReady = $cfReady; Name = [string]$m.name; Volumes = @($app.volumes); Folder = $app.folder }
+      Project = $app.project; Container = $app.container; Manifest = $m; Endpoint = [string]$identity.endpoint; CfReady = $cfReady; Name = [string]$m.name; Volumes = @($app.volumes); Folder = $app.folder
+      InitRecipe = $(if ($initRecipe -and $initRecipe.kind -eq 'automated') { [string]$initRecipe.id } else { '' }) }
   }
   return [ordered]@{ planId = $planId; canApply = $canApply; blockers = @($blockers); warnings = @($warnings); steps = $steps
     container = $app; findings = $findings; acknowledgements = $acks; compatibility = $compat
+    initialization = $(if ($initRecipe) { [ordered]@{ recipe = $initRecipe.id; kind = $initRecipe.kind; application = $initRecipe.application; summary = $initRecipe.summary; manual = @($initRecipe.manual); defaultCredential = $initRecipe.defaultCredential } } else { $null })
     routing = $route; authentication = [ordered]@{ choice = $auth; options = $options; protection = $protect; identity = $identityPreview; readiness = $identity.readiness }
     access = [ordered]@{ choice = $access; hostname = $hostname; cloudflareReady = $cfReady }
     ai = [ordered]@{ runs = $aiRuns.Count; usd = [Math]::Round((@($aiRuns | ForEach-Object { [double](Get-Prop2 (Get-Prop2 $_ 'usage' $null) 'usd' 0) }) | Measure-Object -Sum).Sum, 5); note = 'No AI is used during deployment.' } }
@@ -4981,6 +4996,15 @@ function Invoke-ProvisionApply($Body) {
   if (-not $httpOk) { & $fail 'backend' "The web interface of $($p.Container) did not answer: $(if ($res.health -and $res.health.http) { $res.health.http.detail } else { 'no answer' })"; return [ordered]@{ ok = $false; operationId = $j.operationId; journal = $j; install = $res } }
   Add-JournalStage $j 'backend' 'passed' "$($p.Container) answers"
   Save-ProvisionJournal $j
+  # First-run initialization, privately: before any route or publication exists.
+  if ([string](Get-Prop2 $p 'InitRecipe' '')) {
+    $ic = @(Get-DockerContainerInventory -ProxyNetwork $settings.ProxyNetwork | Where-Object { $_.name -eq $p.Container })[0]
+    $ir = $null
+    try { if (-not $ic) { throw "$($p.Container) was not found." }; $ir = Invoke-InitializationForContainer $settings $ic } catch { & $fail 'initialization' $_.Exception.Message; return [ordered]@{ ok = $false; operationId = $j.operationId; journal = $j } }
+    if ([string]$ir.state -notin 'initialized', 'already-initialized') { & $fail 'initialization' "$($ir.state): $(@($ir.steps | Where-Object { $_.status -in 'failed', 'blocked' } | ForEach-Object { $_.message }) -join ' ') The application is installed but not routed or published; run the initialization again from the Applications page (it resumes), or roll back."; return [ordered]@{ ok = $false; operationId = $j.operationId; journal = $j } }
+    Add-JournalStage $j 'initialization' 'passed' "$($ir.state): administrator $($ir.adminUser) (password stored encrypted for this Windows account); default credential replaced and disabled."
+    Save-ProvisionJournal $j
+  }
   if ($p.Access -ne 'local') {
     # Stage 2: the route, not public yet (and without authentication: protection is added by Identity & Access).
     $first = New-ProvisionService ([pscustomobject]@{ project = $p.Project; container = $p.Container }) $p.Manifest $p.Hostname $false $false ''
@@ -5207,6 +5231,12 @@ function Get-ApplicationsData {
     foreach ($a in @(@($inv.applications) + @($inv.unmanaged))) { if ($a -and [string]$a['mode'] -ne 'managed' -and [string]$a['project']) { $a['authority'] = Resolve-ManagerAuthority $a['authority'] ([string]$a['project']) $snaps } }
   }
   $inv.managers = @($snaps | ForEach-Object { [ordered]@{ id = $_.id; kind = $_.kind; ok = [bool]$_.ok; error = [string]$_.error; message = [string]$_.message; stacks = @($_.stacks).Count } })
+  # First-run setup recipes (lib\AppInitialization.psm1) of registered applications (automated ones only).
+  foreach ($a in @($inv.applications)) {
+    $hit = $null
+    foreach ($cn in @(@($a.containers) | ForEach-Object { [string]$_.name })) { $ci = @($c.Containers | Where-Object { $_.name -eq $cn })[0]; if ($ci) { $r = Find-InitializationRecipe -Image ([string]$ci.image); if ($r -and $r.kind -eq 'automated') { $hit = [ordered]@{ recipe = $r.id; application = $r.application; container = $cn }; break } } }
+    $a.initialization = $hit
+  }
   $inv.entryPoints = @(
     [ordered]@{ id = 'catalog'; label = 'Browse curated applications'; href = '#catalog' }
     [ordered]@{ id = 'link'; label = 'Paste a Docker Hub or GitHub link'; href = '#provision' }
@@ -5396,6 +5426,11 @@ function Invoke-IntegrationRemove($Body) {
     $steps += "Route $($r.route): $(if ($res.ok) { 'removed' } else { 'not removed' })"
     if (-not $res.ok) { return [ordered]@{ ok = $false; steps = $steps; result = $res } }
   }
+  $netAttached = [string](Get-ObProp $inst 'networkAttachedByDtc' '')
+  if ($netAttached -and [string]$inst.target.container) {
+    $nr = Invoke-Docker network disconnect $netAttached ([string]$inst.target.container)
+    $steps += "Network attachment $([string]$inst.target.container) -> ${netAttached}: $(if ($nr.ExitCode -eq 0) { 'removed (the container kept running)' } else { 'not removed (it may have been recreated already)' })"
+  }
   $keep = [bool](Get-Field $Body 'keepObserved' $false)
   if ($keep) { $inst.mode = 'observed'; $inst.integrations = @(); $inst.updatedAt = (Get-Date).ToUniversalTime().ToString('s') + 'Z' }
   else { $reg.instances = @(@($reg.instances) | Where-Object { $_.instanceId -ne $plan.instanceId }) }
@@ -5404,11 +5439,568 @@ function Invoke-IntegrationRemove($Body) {
   return [ordered]@{ ok = $true; steps = $steps; kept = @($plan.keeps) }
 }
 
+# --- Add application: one onboarding flow over the existing engine (docs\onboarding.md) --------------------------------
+# Discover existing (an integration of a container another tool owns), connect existing service (a backend outside this
+# Docker engine) and install new (the provisioning engine, unchanged) end in the same pipeline: Build-ChangePlan /
+# Invoke-ChangePlanSteps for the route, the identity contract for authentik, the Cloudflare service plan for
+# publication, the applications registry for ownership. Order on apply: (network attachment) -> route, local only ->
+# sign-in, verified -> initialization (privately) -> publication. Any failure undoes what this operation created.
+
+function Get-OnboardingContext {
+  Assert-Installed
+  $settings = Get-Settings
+  $cf = Read-CloudflareConfig -Settings $settings
+  $cfReady = [bool]($cf.tunnelId -and (Get-CloudflareApiTokenInfo -Settings $settings).Stored)
+  $id = $null; try { $id = Get-IdentityContractStatus } catch { }
+  return [pscustomobject]@{ Settings = $settings; Cloudflare = $cf; CloudflareReady = $cfReady; Identity = $id; IdentityReady = [bool]($id -and $id.readiness.ready) }
+}
+
+# The initialization recipe of a manifest: the one it names (built-in ids only), else one matching its web image.
+function Get-ManifestInitializationRecipe($M) {
+  if (-not $M) { return $null }
+  $named = [string](Get-ObProp (Get-ObProp $M 'initialization' $null) 'recipe' '')
+  if ($named) { return (Find-InitializationRecipe -ManifestRecipe $named) }
+  $web = [string](Get-ObProp (Get-ObProp $M 'web' $null) 'service' '')
+  $svc = $(if ($web) { Get-ObProp (Get-ObProp $M 'services' $null) $web $null } else { $null })
+  if ($svc) { return (Find-InitializationRecipe -Image ([string](Get-ObProp $svc 'image' ''))) }
+  return $null
+}
+
+function Get-OnboardingInstallEntryPoints {
+  return @(
+    [ordered]@{ id = 'catalog'; label = 'Browse curated applications'; href = '#catalog' }
+    [ordered]@{ id = 'link'; label = 'Paste a Docker Hub, GitHub or registry link'; href = '#provision' }
+    [ordered]@{ id = 'compose'; label = 'Import a Compose file'; href = '#provision?source=compose' }
+    [ordered]@{ id = 'unraid'; label = 'Import an Unraid template'; href = '#provision?source=unraid' })
+}
+
+function Get-OnboardingData {
+  $o = Get-OnboardingContext
+  return [ordered]@{
+    sources = @(
+      [ordered]@{ id = 'discover'; title = 'Discover existing application'; text = 'A container or Compose project that already runs on this Docker engine (docker run, Compose, Portainer, Arcane). Nothing is recreated or restarted.' }
+      [ordered]@{ id = 'install'; title = 'Install new application'; text = 'From the curated catalog, a Docker Hub, GitHub or registry link, a Compose file or an Unraid template. Reviewed before anything starts.' }
+      [ordered]@{ id = 'connect'; title = 'Connect existing service'; text = 'Something that runs outside this Docker engine: on this Windows PC, in WSL, a virtual machine, another computer or Docker host.' })
+    install = @(Get-OnboardingInstallEntryPoints)
+    locations = @(Get-ServiceLocations)
+    domains = @(@($o.Cloudflare.domains) | ForEach-Object { [string]$_.name } | Where-Object { $_ })
+    identity = [ordered]@{ ready = $o.IdentityReady; missing = @(if ($o.Identity) { @($o.Identity.readiness.missing) | ForEach-Object { [string]$_.message } }); publicUrl = $(if ($o.Identity) { [string]$o.Identity.publicUrl } else { '' }) }
+    cloudflare = [ordered]@{ ready = $o.CloudflareReady; tunnel = [string]$o.Cloudflare.tunnelName }
+    recipes = @(Get-InitializationRecipes)
+    proxyNetwork = $o.Settings.ProxyNetwork
+  }
+}
+
+function Get-OnboardingDiscoveryData {
+  $c = Get-ContractContext
+  $inv = Get-ApplicationInventory -Managed $c.Managed -Registry $c.Registry -Services $c.Services -Containers $c.Containers -StackName $c.Settings.StackName -OwnContainers $c.Own -ProxyNetwork $c.Settings.ProxyNetwork
+  $apps = @(Get-OnboardingDiscovery -Inventory $inv -Containers $c.Containers -Services $c.Services -OwnContainers $c.Own -StackName $c.Settings.StackName -ProxyNetwork $c.Settings.ProxyNetwork -RecipeFor { param($i) Find-InitializationRecipe -Image $i })
+  $projects = @($c.Managed | ForEach-Object { [string]$_.project })
+  foreach ($a in $apps) {
+    $first = @($c.Containers | Where-Object { $_.name -eq [string]$a.containers[0].name })[0]
+    $a.authority = $(if ($a.registration.mode -eq 'managed') { [ordered]@{ id = 'dtc'; label = 'DTC (this Deployment Manager)'; confidence = 'certain'; evidence = @('Registered in apps.json') } } elseif ($first) { Get-ManagementAuthority $first $projects $c.Settings.StackName } else { $null })
+  }
+  # An application another DTC deployment manages (its labels say so) is not adopted by this one.
+  foreach ($a in $apps) { if ($a.registration.mode -eq 'none' -and $a.authority -and [string]$a.authority.id -eq 'dtc') { $a.canAdopt = $false; $a.reason = 'Managed by another DTC deployment on this PC: manage it there.' } }
+  return [ordered]@{ applications = $apps; proxyNetwork = $c.Settings.ProxyNetwork; scannedAt = (Get-Date).ToUniversalTime().ToString('s') + 'Z' }
+}
+
+# Read-only: a container port answers HTTP or HTTPS from a network Traefik can reach (one probe per scheme).
+function Invoke-OnboardingProbe($Body) { return Invoke-PortProbe $Body }
+
+# The initialization facts of a container (recipe, detection) - read-only. $null when no recipe applies.
+function Get-OnboardingInitialization($Settings, $Container, [string]$ProjectName = '') {
+  $recipe = Find-InitializationRecipe -Image ([string]$Container.image)
+  if (-not $recipe) { return $null }
+  $view = [ordered]@{ recipe = $recipe.id; application = $recipe.application; kind = $recipe.kind; summary = $recipe.summary; manual = @($recipe.manual); docs = @($recipe.docs)
+    defaultCredential = $recipe.defaultCredential; state = 'manual'; detail = ''; steps = @(); journalKey = '' }
+  if ($recipe.kind -eq 'automated') {
+    try {
+      $t = Resolve-InitializationTarget $Settings $Container
+      $view.journalKey = $t.Key
+      $j = Read-InitializationJournal $Settings $t.Key
+      $probe = $(if ($j) { $j | ConvertTo-Json -Depth 8 | ConvertFrom-Json } else { New-InitializationJournal $recipe $t.Key $t.View })
+      $probe = Invoke-InitializationRecipe $recipe $probe @{ version = $t.Version; adminUser = 'dtc-admin' } (New-InitializationExecutor $Settings $t -ReadOnly) -PreviewOnly
+      $inspect = Get-JournalStep $probe 'inspect'
+      $view.state = $(if ([string]$probe.state -in 'blocked', 'already-initialized', 'initialized') { [string]$probe.state } elseif ($j -and [string]$j.state -eq 'initialized' -and $inspect -and $inspect.message -notmatch 'ACTIVE') { 'initialized' } elseif ($inspect -and $inspect.message -match 'ACTIVE') { 'default-credential' } elseif (@($probe.steps | Where-Object { $_.status -eq 'failed' }).Count) { 'unknown' } else { 'not-initialized' })
+      $view.detail = (@($probe.steps | ForEach-Object { "$($_.id): $($_.message)" }) -join ' ')
+      $view.steps = @($probe.steps)
+    } catch { $view.state = 'unknown'; $view.detail = $_.Exception.Message }
+  }
+  return $view
+}
+
+# The validated request (shared by plan and apply): source, names, auth and exposure choices, blockers.
+function Read-OnboardingRequest($Body, $O) {
+  $src = [string](Get-Field $Body 'source' '')
+  if ($src -notin 'discover', 'connect') { Stop-Request 400 "source must be discover or connect (installing a new application uses /api/provision/*)." }
+  $display = ([string](Get-Field $Body 'name' '')).Trim()
+  if (-not $display -or $display.Length -gt 60 -or $display -match '[\x00-\x1f<>]') { Stop-Request 400 'Give the application a name (at most 60 characters, no angle brackets).' }
+  $route = ConvertTo-RouteName $(if ([string](Get-Field $Body 'routeName' '')) { [string](Get-Field $Body 'routeName' '') } else { $display })
+  if ($route -notmatch '^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$') { Stop-Request 400 'The name gives no usable route id; use letters or digits.' }
+  $hostname = ([string](Get-Field $Body 'hostname' '')).Trim().ToLowerInvariant()
+  if ($hostname -notmatch '^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$') { Stop-Request 400 'Enter the hostname, for example app.example.com.' }
+  $exposure = [string](Get-Field $Body 'exposure' 'local'); if ($exposure -notin 'local', 'public') { Stop-Request 400 'exposure must be local or public.' }
+  $auth = [string](Get-Field $Body 'auth' 'authentik'); if ($auth -notin 'authentik', 'none', 'cloudflare-access', 'layered') { Stop-Request 400 'auth must be authentik, none, cloudflare-access or layered.' }
+  $acks = @(@(Get-Field $Body 'acknowledge' @()) | ForEach-Object { [string]$_ })
+  $emails = @(Get-AccessEmailsFromBody $Body)
+  $blockers = @(); $warnings = @()
+  if ($auth -in 'authentik', 'layered' -and -not $O.IdentityReady) { $blockers += "Identity & Access (authentik) is not ready: $((@($O.Identity.readiness.missing) | ForEach-Object { $_.message }) -join ' ') Nothing is published without the sign-in you chose; choose another option or finish Identity & Access first." }
+  if ($auth -in 'cloudflare-access', 'layered' -and $exposure -ne 'public') { $blockers += 'Cloudflare Access protects public hostnames only. Choose public publication or another sign-in.' }
+  if ($auth -in 'cloudflare-access', 'layered' -and -not $emails.Count) { $blockers += 'Cloudflare Access needs the email addresses that may sign in (accessEmails).' }
+  if ($exposure -eq 'public' -and -not $O.CloudflareReady) { $blockers += 'Cloudflare is not connected (API token and tunnel), so nothing can be published. Choose local only, or connect Cloudflare first.' }
+  if ($exposure -eq 'public' -and $auth -eq 'none' -and $acks -notcontains 'public-without-signin') { $blockers += 'A public hostname without a sign-in in front of it is reachable by anyone on the Internet; only the application''s own login would protect it. Choose authentik, or confirm explicitly (acknowledge: public-without-signin).' }
+  if ($auth -eq 'layered') { $warnings += 'Layered authentication: visitors sign in twice (Cloudflare Access, then authentik). Chosen explicitly.' }
+  return [pscustomobject]@{ Source = $src; Display = $display; Route = $route; Hostname = $hostname; Exposure = $exposure; Auth = $auth; Acks = $acks; Emails = $emails; Blockers = $blockers; Warnings = $warnings
+    WantsAuthentik = ($auth -in 'authentik', 'layered'); Public = ($exposure -eq 'public'); Access = ($auth -in 'cloudflare-access', 'layered') }
+}
+
+# The final service definition (what the route looks like once onboarding is complete): used to preview Cloudflare.
+function New-OnboardingFinalService($Svc, $Req, $O) {
+  $f = $Svc | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+  $f.cloudflare.publish = $Req.Public; $f.cloudflare.access = $Req.Access
+  if ($Req.WantsAuthentik) {
+    $ep = $(if ($O.Identity) { [string]$O.Identity.endpoint } else { '' }); if (-not $ep) { $ep = 'http://authentik-server:9000' }
+    $a = [pscustomobject][ordered]@{ provider = 'authentik'; endpoint = $ep }
+    if ($Req.Access) { $a | Add-Member -NotePropertyName layered -NotePropertyValue $true }
+    $f | Add-Member -NotePropertyName auth -NotePropertyValue $a -Force
+  }
+  return $f
+}
+
+# Builds everything a plan shows; apply rebuilds it and compares the keys.
+function Build-OnboardingPlan($Body, [string]$InstanceId = '', [string]$IntegrationId = '') {
+  $o = Get-OnboardingContext
+  $req = Read-OnboardingRequest $Body $o
+  $settings = $o.Settings
+  $blockers = @($req.Blockers); $warnings = @($req.Warnings)
+  $creates = @(); $modifies = @(); $untouched = @(); $storage = @(); $existing = $null; $init = $null; $attach = $false; $container = $null
+  $owner = $null; $local = $null; $authority = $null
+  if ($req.Source -eq 'discover') {
+    $cname = [string](Get-Field $Body 'container' '')
+    $x = Build-IntegrationChange ([pscustomobject]@{ container = $cname; port = (Get-Field $Body 'port' 0); protocol = [string](Get-Field $Body 'protocol' 'http'); hostname = $req.Hostname; name = $req.Route; displayName = $req.Display; publish = $false; access = $false; switchToIntegrated = [bool](Get-Field $Body 'switchToIntegrated' $false) }) $InstanceId $IntegrationId
+    $container = $x.Container; $authority = $x.Authority; $owner = $x.Owner; $local = $x.Plan
+    if ($x.Existing -and [string]$x.Existing.mode -eq 'integrated' -and @($x.Existing.integrations).Count -and -not $InstanceId) { $blockers += "$($container.name) is already integrated in DTC (route $(@($x.Existing.integrations | ForEach-Object { $_.route }) -join ', ')). Manage it on the Applications page; it is not registered twice." }
+    $dupRoute = @($x.Ctx.Services | Where-Object { $_.target.type -eq 'docker' -and $_.target.host -eq $container.name -and [int]$_.target.port -eq $x.Port -and $_.name -ne $req.Route })
+    if ($dupRoute.Count) { $blockers += "$($container.name):$($x.Port) is already routed by '$($dupRoute[0].name)' ($(@($dupRoute[0].hostnames) -join ', ')). Edit that route instead of adding a second one." }
+    if (-not $container.onProxyNetwork) {
+      if ([bool](Get-Field $Body 'attachNetwork' $false)) {
+        $attach = $true
+        $modifies += [ordered]@{ kind = 'docker-network'; name = "$($container.name) joins '$($settings.ProxyNetwork)'"; detail = "docker network connect $($settings.ProxyNetwork) $($container.name): the container keeps running (no restart, no recreation). The attachment lasts until its owner recreates it; add the network to its Compose file to keep it." }
+        $warnings = @($warnings | Where-Object { $_ -notmatch 'is not on' })
+      } else { $blockers += "$($container.name) is not on the shared network '$($settings.ProxyNetwork)', so Traefik cannot reach it. Approve attaching it (attachNetwork), or add the network in its owner's Compose file and preview again." }
+    }
+    $warnings += @($x.Warnings | Where-Object { $_ -notmatch 'is not on' })
+    $grp = @($x.Ctx.Containers | Where-Object { $container.compose.project -and $_.compose.project -eq $container.compose.project })
+    if (-not $grp.Count) { $grp = @($container) }
+    $existing = [ordered]@{ kind = $(if ($container.compose.project) { 'compose' } else { 'container' }); project = [string]$container.compose.project; workingDir = [string]$container.compose.workingDir; authority = $authority
+      containers = @($grp | ForEach-Object { [ordered]@{ name = $_.name; id = $_.id; image = ($_.image -replace '@sha256:[0-9a-f]{64}', ''); state = $_.state; role = (Get-ContainerRole $_) } }) }
+    $storage = @($grp | ForEach-Object { $c = $_; @(Get-ObProp $c 'storage' @()) | ForEach-Object { [ordered]@{ container = $c.name; type = $_.type; name = $_.name; source = $_.source; destination = $_.destination; readOnly = $_.readOnly } } })
+    $untouched += "Containers $(@($grp | ForEach-Object { $_.name }) -join ', '): not recreated, restarted, stopped or edited (same container IDs)."
+    if ($container.compose.project) { $untouched += "Compose project '$($container.compose.project)'$(if ($container.compose.workingDir) { " in $($container.compose.workingDir)" }): its files, environment variables and credentials stay with $($authority.label)." }
+    $untouched += "Data: $(if ($storage.Count) { "$($storage.Count) volume(s) or folder(s) stay attached and are not copied, moved or deleted" } else { 'no volumes are attached' })."
+    if ($container.state -ne 'running') { $warnings += "$($container.name) is $($container.state). The route is saved, but it answers 502 until the application is started with $($authority.label) (DTC does not start containers it does not own)." }
+    $init = Get-OnboardingInitialization $settings $container
+  } else {
+    $t = Get-Field $Body 'target' $null
+    $loc = [string](Get-Field $Body 'location' 'windows')
+    $svcBody = [pscustomobject]@{ name = $req.Route; displayName = $req.Display; description = "Connected service ($loc)"; enabled = $true; hostnames = @($req.Hostname); middlewares = @('default-headers@file')
+      target = [pscustomobject]@{ type = [string](Get-Field $t 'type' 'auto'); host = [string](Get-Field $t 'host' ''); port = (Get-Field $t 'port' 0); protocol = [string](Get-Field $t 'protocol' 'http'); tlsSkipVerify = [bool](Get-Field $t 'tlsSkipVerify' $false) }
+      cloudflare = [pscustomobject]@{ publish = $false; access = $false } }
+    $bp = ([string](Get-Field $Body 'backendPath' '')).Trim().TrimEnd('/')
+    if ($bp) { $svcBody | Add-Member -NotePropertyName backendPath -NotePropertyValue $bp }
+    if ([string]$svcBody.target.host -match '^(localhost|127\.\d+\.\d+\.\d+|::1|0\.0\.0\.0)$') { $svcBody.target.type = 'host'; $svcBody.target.host = 'host.docker.internal'; $warnings += "'localhost' inside Traefik's container means Traefik itself; this PC is reached as host.docker.internal." }
+    $regx = Read-ContractRegistry $settings
+    $instId = $(if ($InstanceId) { $InstanceId } else { New-ContractId 'x' }); $intId = $(if ($IntegrationId) { $IntegrationId } else { New-ContractId 'int' })
+    $owner = [ordered]@{ kind = 'integration'; instanceId = $instId; integrationId = $intId }
+    $local = Build-ChangePlan ([pscustomobject]@{ op = 'add'; service = $svcBody; cloudflare = [pscustomobject]@{ automate = $false } }) $owner
+    $svc = $local.New
+    $dup = @(@((Read-ServiceRegistry -Settings $settings).services) | Where-Object { $_.target.type -eq $svc.target.type -and $_.target.host -eq $svc.target.host -and [int]$_.target.port -eq [int]$svc.target.port -and [string]$(if ($_.PSObject.Properties['backendPath']) { $_.backendPath }) -eq $bp })
+    if ($dup.Count) { $blockers += "$(Get-ServiceUrl $svc)$bp is already routed by '$($dup[0].name)' ($(@($dup[0].hostnames) -join ', ')). Edit that route instead of adding a second one." }
+    if ($svc.target.tlsSkipVerify) { $warnings += "Certificate verification to $(Get-ServiceUrl $svc) is OFF, as you chose: Traefik accepts any certificate from this backend (self-signed). Use it only on a network you trust." }
+    elseif ($svc.target.protocol -eq 'https') { $warnings += 'The backend certificate is verified (Traefik refuses an invalid or self-signed certificate). If the device uses a self-signed certificate, the connection test says so; turning verification off is a separate, explicit choice.' }
+    $authority = [ordered]@{ id = 'external'; label = (@(Get-ServiceLocations | Where-Object { $_.id -eq $loc })[0].label); confidence = 'certain'; evidence = @('Connected by address: it runs outside this Docker engine.') }
+    $existing = [ordered]@{ kind = 'service'; location = $loc; locationLabel = $authority.label; url = (Get-ServiceUrl $svc) + $bp }
+    $untouched += "The service at $(Get-ServiceUrl $svc): DTC does not change it, the computer it runs on, Windows Firewall, your router or other network settings."
+    if ($svc.target.type -eq 'host') { $n = Get-SignInBypassNote $svc; if ($n) { $warnings += $n } }
+  }
+  $view = ConvertTo-PlanView $local ''
+  $svc = $local.New
+  $creates += [ordered]@{ kind = 'traefik-route'; name = "svc-$($svc.name).yml"; detail = "$($req.Hostname) -> $(Get-ServiceUrl $svc)$(if ($svc.PSObject.Properties['backendPath']) { $svc.backendPath })" }
+  $creates += [ordered]@{ kind = 'registry'; name = 'config\applications.json'; detail = "DTC Integrated application '$($req.Display)': DTC owns only the route, sign-in and publication it creates." }
+  # Sign-in preview (authentik objects) - read-only.
+  $authView = [ordered]@{ choice = $req.Auth; provider = $(if ($req.WantsAuthentik) { 'authentik' } elseif ($req.Auth -eq 'cloudflare-access') { 'cloudflare-access' } else { 'none' }); actions = @(); notes = @(); compatibility = $null }
+  $compat = Get-ProtectionCompatibility ([pscustomobject]@{ id = $req.Route; name = "$($req.Display) $(if ($container) { $container.image })" })
+  $authView.compatibility = $compat
+  if ($compat.forwardAuth -eq 'caution' -and $req.Auth -ne 'none') { $warnings += "Browser sign-in may block this application's own clients: $(@($compat.reasons | Select-Object -First 1) -join ' ') Nothing bypasses the sign-in automatically; API and streaming paths are protected too." }
+  if ($req.WantsAuthentik -and $o.IdentityReady) {
+    try { $pv = Get-IdentityProtectionPreview $svc.name $req.Hostname $req.Display; $authView.actions = @($pv.actions); foreach ($cr in @($pv.creates)) { $creates += [ordered]@{ kind = 'authentik'; name = $cr; detail = 'Owner-only access (the DTC owners group), through the embedded outpost; your Google sign-in session is reused.' } } }
+    catch { $blockers += "authentik preview failed: $($_.Exception.Message)" }
+    $authView.notes += "Sign-in at $([string]$o.Identity.publicUrl) (the public authentik address); one authentik application per route, shared session."
+  }
+  if ($req.Auth -eq 'none') { $authView.notes += $(if ($req.Public) { 'No sign-in in front of the application: only its own login protects it.' } else { 'No additional sign-in: reachable through this PC''s Traefik only (not published).' }) }
+  # Publication preview: the final route definition against Cloudflare (no change).
+  $pubView = [ordered]@{ exposure = $req.Exposure; actions = @(); notes = @(); errors = @(); overwrites = @() }
+  $finalKey = ''
+  if ($req.Public) {
+    $final = New-OnboardingFinalService $svc $req $o
+    $others = @(@((Read-ServiceRegistry -Settings $settings).services) | Where-Object { $_.name -ne $svc.name })
+    try {
+      $cfp = Get-CloudflareServicePlan -Settings $settings -Service (ConvertTo-ServiceDefinition $final) -PreviousService $null -OtherServices $others -AccessEmails $req.Emails -Cleanup:$false
+      $pubView.actions = @($cfp.Actions | ForEach-Object { [ordered]@{ id = $_.Id; step = $_.Step; kind = $_.Kind; hostname = $_.Hostname; summary = $_.Summary; overwrite = [bool]$_.Overwrite } })
+      $pubView.notes = @($cfp.Notes); $pubView.errors = @($cfp.Errors); $finalKey = [string]$cfp.Fingerprint
+      $pubView.overwrites = @($cfp.Actions | Where-Object { $_.Overwrite } | ForEach-Object { $_.Id })
+      if (@($cfp.Errors).Count) { $blockers += @($cfp.Errors) }
+      foreach ($a in @($cfp.Actions | Where-Object { $_.Kind -ne 'none' })) { if ($a.Overwrite) { $modifies += [ordered]@{ kind = "cloudflare-$($a.Step)"; name = $a.Hostname; detail = "$($a.Summary) (overwrites an existing record: needs your confirmation)" } } else { $creates += [ordered]@{ kind = "cloudflare-$($a.Step)"; name = $a.Hostname; detail = $a.Summary } } }
+      if ($req.WantsAuthentik -and -not $req.Access -and @($cfp.Actions | Where-Object { $_.Step -eq 'access' -and $_.Kind -in 'create', 'update' }).Count) { $blockers += 'Internal error: the publication would add a Cloudflare Access application although authentik was chosen.' }
+    } catch { $blockers += "Cloudflare preview failed: $($_.Exception.Message)" }
+    $pubView.notes += 'Published through the existing Cloudflare Tunnel: no port is opened on your router or Windows Firewall.'
+    if ($req.WantsAuthentik -and -not $req.Access) { $pubView.notes += 'No Cloudflare Access application is created: authentik is the only sign-in (one login).' }
+  } else { $pubView.notes += 'Not published: no DNS record, no tunnel route. Reachable through Traefik on this PC (and your network if your DNS points the hostname at this PC).' }
+  # Initialization gate: never publish while a known default credential is active.
+  $initRun = $false
+  if ($init) {
+    $recipe = Find-InitializationRecipe -Image ([string]$container.image)
+    if ($init.kind -eq 'automated' -and $init.state -in 'default-credential', 'not-initialized') {
+      if ([bool](Get-Field $Body 'initialize' $true)) { $initRun = $true; $creates += [ordered]@{ kind = 'initialization'; name = "$($init.application) first-run setup"; detail = "$($recipe.summary) Runs privately, before publication; the generated password is stored encrypted (DPAPI) for this Windows account." } }
+      elseif ($req.Public) { $blockers += "$($init.application) still accepts its default credential ($($recipe.defaultCredential.user)). Let DTC initialize it before publication, or keep it local." }
+    } elseif ($init.kind -eq 'automated' -and $init.state -in 'unknown', 'blocked' -and $req.Public) { $blockers += "$($init.application): the initialization state could not be confirmed ($($init.detail)). It is not published while a default credential might be active." }
+    $gate = Get-PublicationGate $recipe $null ([ordered]@{ state = $(if ($initRun) { 'initialized' } else { $init.state }) }) ($req.Acks -contains 'default-credential-changed')
+    if ($req.Public -and -not $gate.allowed) { $blockers += $gate.reason }
+  }
+  $connectivity = [ordered]@{ backendUrl = (Get-ServiceUrl $svc) + $(if ($svc.PSObject.Properties['backendPath']) { $svc.backendPath } else { '' })
+    test = $(if ($attach) { [ordered]@{ state = 'pending'; label = 'Tested after the attachment'; message = 'Traefik cannot reach it until it joins the shared network; the connection is tested again right before the route is written, and nothing is kept if it fails.' } } else { $local.Backend })
+    note = $(if ($attach) { 'Tested again after the network attachment, right before the route is written.' } elseif ($local.Backend -and $local.Backend.state -eq 'failed') { 'The backend did not pass the test from Traefik''s network; saving needs your explicit confirmation.' } else { 'Tested from Traefik''s own network (not from Windows).' })
+    websocket = 'WebSocket connections pass through Traefik unchanged (after sign-in when a sign-in protects the route).' }
+  $issueErrors = @($view.traefik.issues | Where-Object { $_.Level -eq 'Error' } | ForEach-Object { $_.Message })
+  if (-not $attach) { $blockers += $issueErrors } else { $blockers += @($issueErrors | Where-Object { $_ -notmatch 'not attached|does not resolve' }) }
+  $rollback = @('If any step fails, everything this operation created is removed again, newest first: the publication (DNS record and tunnel route it created), the authentik application and provider it created, the route, the registry record' + $(if ($attach) { ', and the network attachment' } else { '' }) + '.',
+    'Afterwards you can remove the integration at any time (Applications page): only the route, sign-in and publication DTC created are removed; the application itself is never touched.')
+  $review = New-OnboardingReview -Source $req.Source -Name $req.Display -Hostname $req.Hostname -RouteName $svc.name -Existing $existing -Creates $creates -Modifies $modifies -Untouched $untouched `
+    -Ownership ([ordered]@{ mode = 'integrated'; authority = $authority; rights = (Get-OwnershipModes).integrated; dtcManages = @('The Traefik route svc-' + $svc.name + '.yml', 'The sign-in it sets up', 'The Cloudflare records it creates'); externallyManaged = @($(if ($req.Source -eq 'discover') { "Containers, Compose files, environment, volumes and credentials ($($authority.label))" } else { "The service itself and the computer it runs on ($($authority.label))" })) }) `
+    -Connectivity $connectivity -Storage $storage -Initialization $(if ($init) { $init.willRun = $initRun; $init } else { [ordered]@{ recipe = ''; state = 'none'; manual = @('No initialization recipe applies. Complete the application''s own first-run setup if it has one, before publishing it.') } }) `
+    -Authentication $authView -Publication $pubView -Warnings ($warnings + @($view.notes | Where-Object { $_ -notmatch 'is not attached' -or -not $attach })) -Blockers $blockers -Rollback $rollback
+  return [pscustomobject]@{ O = $o; Req = $req; Review = $review; LocalPlan = $local; View = $view; Owner = $owner; Container = $container; Attach = $attach; InitRun = $initRun; Init = $init; Authority = $authority
+    Key = "$($local.TraefikKey)|$($local.Cloudflare.Fingerprint)|$finalKey|$attach|$initRun"; Overwrites = @($pubView.overwrites) }
+}
+
+function Invoke-OnboardingPlan($Body) {
+  $p = Build-OnboardingPlan $Body
+  foreach ($k in @($State.OnboardingPlans.Keys)) { if (((Get-Date) - $State.OnboardingPlans[$k].Created).TotalMinutes -gt 15) { $State.OnboardingPlans.Remove($k) } }
+  $id = New-RandomKey 12
+  $State.OnboardingPlans[$id] = [pscustomobject]@{ Created = (Get-Date); Body = ($Body | ConvertTo-Json -Depth 10 -Compress); Key = $p.Key; InstanceId = $p.Owner.instanceId; IntegrationId = $p.Owner.integrationId }
+  $r = $p.Review
+  $r.planId = $id; $r.canApply = (-not @($r.blockers).Count -and [bool]$p.View.hasWork); $r.needsBackendAck = [bool]($p.View.needsBackendAck -and -not $p.Attach)
+  $r.traefik = $p.View.traefik; $r.backendUrl = $p.View.backendUrl
+  return $r
+}
+
+function Get-OnboardingDir([string]$Sub = 'operations') { $d = Join-Path (Get-Settings).InstallPath "config\onboarding\$Sub"; New-Item -ItemType Directory -Force -Path $d | Out-Null; return $d }
+function Save-OnboardingJournal($J) { Write-TextFileAtomic (Join-Path (Get-OnboardingDir) "$($J.operationId).json") (($J | ConvertTo-Json -Depth 20) + "`n") }
+
+# Applies a reviewed onboarding: network attachment (approved), local route, sign-in (verified), initialization
+# (private), publication. Any failure removes what this operation created, newest first.
+function Invoke-OnboardingApply($Body) {
+  Assert-Confirmed $Body
+  $id = [string](Get-Field $Body 'planId' '')
+  if (-not $id -or -not $State.OnboardingPlans.ContainsKey($id)) { Stop-Request 409 'This review has expired or was already applied. Review again.' }
+  $stored = $State.OnboardingPlans[$id]; $State.OnboardingPlans.Remove($id)
+  $reqBody = $stored.Body | ConvertFrom-Json
+  $p = Build-OnboardingPlan $reqBody $stored.InstanceId $stored.IntegrationId
+  if ($p.Key -ne $stored.Key) { Stop-Request 409 'Something changed since the review (routes, Cloudflare or the application). Review again.' }
+  if (@($p.Review.blockers).Count) { Stop-Request 409 ("This onboarding cannot be applied: " + (@($p.Review.blockers) -join ' ')) }
+  $confirmed = @(@(Get-Field $Body 'confirmOverwrites' @()) | ForEach-Object { [string]$_ })
+  $missing = @($p.Overwrites | Where-Object { $confirmed -notcontains $_ })
+  if ($missing.Count) { Stop-Request 400 ('Confirm each overwrite of an existing Cloudflare record first: ' + ($missing -join ', ')) }
+  $settings = $p.O.Settings; $req = $p.Req
+  $j = [ordered]@{ operationId = (New-RandomKey 8) -replace '[^A-Za-z0-9]', 'x'; kind = 'dtc-onboarding'; source = $req.Source; name = $req.Display; route = $req.Route; hostname = $req.Hostname; exposure = $req.Exposure; auth = $req.Auth
+    instanceId = $p.Owner.instanceId; integrationId = $p.Owner.integrationId; state = 'running'; startedAt = (Get-Date).ToUniversalTime().ToString('s') + 'Z'; stages = @(); created = @() }
+  $stage = { param($s, $st, $m) $j.stages = @($j.stages) + [ordered]@{ stage = $s; status = $st; message = $m; at = (Get-Date).ToUniversalTime().ToString('s') + 'Z' }; Save-OnboardingJournal $j }
+  $did = @{ network = $false; route = $false; authentik = $false; akCreated = $false; registry = $false; published = $false }
+  $undo = {
+    param([string]$Why)
+    $done = @()
+    try {
+      if ($did.authentik) { foreach ($x in @(Undo-IdentityProtection $req.Route $did.akCreated)) { $done += "authentik: $x" } }
+      if ($did.route -and @((Read-ServiceRegistry -Settings $settings).services | Where-Object { $_.name -eq $req.Route }).Count) {
+        $rp = Build-ChangePlan ([pscustomobject]@{ op = 'remove'; name = $req.Route; cloudflare = [pscustomobject]@{ automate = [bool]$did.published; cleanup = $true } })
+        $rr = Invoke-ChangePlanSteps $rp @(); $done += "route $($req.Route): $(if ($rr.ok) { 'removed' } else { 'NOT removed' })$(if ($did.published) { ' with the Cloudflare records it created' })"
+      }
+      if ($did.registry) {
+        $reg = Read-ContractRegistry $settings
+        $inst = @(@($reg.instances) | Where-Object { $_.instanceId -eq $p.Owner.instanceId })
+        if ($inst.Count) {
+          $left = @(@($inst[0].integrations) | Where-Object { $_.integrationId -ne $p.Owner.integrationId })
+          if ($left.Count -or [string]$inst[0].mode -eq 'observed') { $inst[0].integrations = $left } else { $reg.instances = @(@($reg.instances) | Where-Object { $_.instanceId -ne $p.Owner.instanceId }) }
+          Save-ContractRegistry $settings $reg; $done += 'registry record removed'
+        }
+      }
+      if ($did.network) { $nr = Invoke-Docker network disconnect $settings.ProxyNetwork $p.Container.name; $done += "network attachment: $(if ($nr.ExitCode -eq 0) { 'removed' } else { 'NOT removed' })" }
+    } catch { $done += "rollback error: $($_.Exception.Message)" }
+    $j.rollback = @($done); $j.state = 'rolled-back'; & $stage 'rollback' $(if (@($done | Where-Object { $_ -match 'NOT|error' }).Count) { 'failed' } else { 'passed' }) "$Why Undone: $($done -join '; ')"
+    Write-Audit 'onboarding-rollback' "$($j.operationId) $($req.Route) $($done -join '; ')"
+  }
+  $result = { param([bool]$ok, [string]$msg) [ordered]@{ ok = $ok; message = $msg; operationId = $j.operationId; journal = $j; status = $(if ($ok) { Get-OnboardingStatus $req.Route } else { $null }) } }
+  Save-OnboardingJournal $j
+  try {
+    # 1. Network attachment (approved in the review; never for databases, caches or infrastructure).
+    if ($p.Attach) {
+      $nr = Invoke-Docker network connect $settings.ProxyNetwork $p.Container.name
+      if ($nr.ExitCode -ne 0) { & $stage 'network' 'failed' ((@($nr.Output) -join ' ').Trim()); $j.state = 'failed'; Save-OnboardingJournal $j; return (& $result $false 'Attaching the container to the shared network failed; nothing else was changed.') }
+      $did.network = $true; $j.created = @($j.created) + "network attachment $($p.Container.name) -> $($settings.ProxyNetwork)"
+      & $stage 'network' 'passed' "$($p.Container.name) attached to $($settings.ProxyNetwork) (no restart)"
+    }
+    # 2. The route, local only (rebuilt now: the backend is tested again from Traefik's network).
+    $plan = $(if ($req.Source -eq 'discover') { (Build-IntegrationChange ([pscustomobject]@{ container = $p.Container.name; port = (Get-Field $reqBody 'port' 0); protocol = [string](Get-Field $reqBody 'protocol' 'http'); hostname = $req.Hostname; name = $req.Route; displayName = $req.Display; publish = $false; access = $false; switchToIntegrated = [bool](Get-Field $reqBody 'switchToIntegrated' $false) }) $p.Owner.instanceId $p.Owner.integrationId).Plan } else { $p.LocalPlan })
+    if ($plan.Backend -and $plan.Backend.state -eq 'failed' -and -not [bool](Get-Field $Body 'acceptUnverifiedBackend' $false)) { & $undo "The backend did not pass the connection test from Traefik's network: $($plan.Backend.message)"; return (& $result $false "The backend did not answer from Traefik's network ($($plan.Backend.label): $($plan.Backend.message)). Nothing was kept. Fix the backend, or confirm saving the route anyway.") }
+    $rr = Invoke-ChangePlanSteps $plan @()
+    if (-not $rr.ok) { & $stage 'route' 'failed' (@($rr.steps | Where-Object { $_.status -eq 'Failed' } | ForEach-Object { "$($_.name): $($_.message)" }) -join ' '); $did.route = $true; & $undo 'Traefik did not accept the route.'; return (& $result $false 'Traefik did not accept the route; the operation was rolled back.') }
+    $did.route = $true; $j.created = @($j.created) + "route svc-$($req.Route).yml"
+    & $stage 'route' 'passed' "$($req.Hostname) -> $(Get-ServiceUrl $plan.New) (local only)"
+    # Registry: DTC Integrated, owning only this route.
+    $reg = Read-ContractRegistry $settings
+    $inst = @(@($reg.instances) | Where-Object { $_.instanceId -eq $p.Owner.instanceId })
+    $now = (Get-Date).ToUniversalTime().ToString('s') + 'Z'
+    if ($inst.Count) { $inst = $inst[0]; $inst.mode = 'integrated'; $inst.updatedAt = $now }
+    elseif ($req.Source -eq 'discover') {
+      $inst = New-ContractInstance 'integrated' $p.Container $p.Authority $req.Display (New-ObservedBaseline $p.Container ([int](Get-Field $reqBody 'port' 0)) ([string](Get-Field $reqBody 'protocol' 'http')) $settings.ProxyNetwork $p.Authority)
+      $inst.instanceId = $p.Owner.instanceId; $reg.instances = @(@($reg.instances) + $inst)
+    } else {
+      $t = $plan.New.target
+      $inst = [ordered]@{ instanceId = $p.Owner.instanceId; mode = 'integrated'; kind = 'service'; name = $req.Display; target = [ordered]@{ project = ''; service = ''; container = '' }
+        endpoint = [ordered]@{ location = [string](Get-Field $reqBody 'location' 'windows'); type = [string]$t.type; host = [string]$t.host; port = [int]$t.port; protocol = [string]$t.protocol; path = $(if ($plan.New.PSObject.Properties['backendPath']) { [string]$plan.New.backendPath } else { '' }) }
+        authority = $p.Authority; baseline = $null; integrations = @(); createdAt = $now; updatedAt = $now }
+      $reg.instances = @(@($reg.instances) + $inst)
+    }
+    if ($p.Attach) { $inst.networkAttachedByDtc = $settings.ProxyNetwork }
+    $inst.integrations = @(@($inst.integrations) + [ordered]@{ integrationId = $p.Owner.integrationId; kind = 'traefik-route'; route = $req.Route; spec = (ConvertTo-OrderedTree ($plan.New | ConvertTo-Json -Depth 8 | ConvertFrom-Json)); createdAt = $now
+        protection = $null; publication = [ordered]@{ hostname = $req.Hostname; cloudflare = $false }; onboarding = $j.operationId })
+    Save-ContractRegistry $settings $reg
+    $did.registry = $true
+    # 3. Sign-in (authentik): created and verified before anything is published.
+    if ($req.WantsAuthentik) {
+      $pr = $null
+      try { $pr = Request-IdentityProtection $req.Route } catch { & $stage 'authentication' 'failed' $_.Exception.Message; & $undo 'authentik protection failed.'; return (& $result $false "authentik protection failed: $($_.Exception.Message) The operation was rolled back.") }
+      $did.authentik = $true; $did.akCreated = [bool](@($pr.created | Where-Object { $_ -like 'application*' }).Count -and @($pr.created | Where-Object { $_ -like 'proxy provider*' }).Count)
+      $chk = $null; try { $chk = Test-IdentityProtection $req.Hostname } catch { }
+      if (-not $pr.ok -or -not $chk -or [string]$chk.State -ne 'auth') { & $stage 'authentication' 'failed' "$($pr.message) (anonymous check: $(if ($chk) { $chk.State } else { 'no answer' }))"; & $undo 'The sign-in was not confirmed.'; return (& $result $false 'The sign-in could not be confirmed (an anonymous request was not sent to authentik). Nothing was published; the operation was rolled back.') }
+      $reg = Read-ContractRegistry $settings
+      foreach ($g in @(@(@($reg.instances) | Where-Object { $_.instanceId -eq $p.Owner.instanceId })[0].integrations)) { if ($g.route -eq $req.Route) { $g.protection = [ordered]@{ provider = 'authentik'; created = @($pr.created); verified = $true; checkedAt = (Get-Date).ToUniversalTime().ToString('s') + 'Z' } } }
+      Save-ContractRegistry $settings $reg
+      $j.created = @($j.created) + @($pr.created | ForEach-Object { "authentik $_" })
+      & $stage 'authentication' 'passed' 'Anonymous visitors are sent to authentik (verified).'
+    }
+    # 4. Initialization, privately (before publication).
+    if ($p.InitRun) {
+      $ir = Invoke-InitializationForContainer $settings $p.Container
+      & $stage 'initialization' $(if ($ir.state -in 'initialized', 'already-initialized') { 'passed' } else { 'failed' }) "$($ir.state): $(@($ir.steps | Where-Object { $_.status -in 'failed', 'blocked' } | ForEach-Object { $_.message }) -join ' ')"
+      if ($ir.state -notin 'initialized', 'already-initialized') {
+        if ($req.Public) { $j.state = 'needs-initialization'; Save-OnboardingJournal $j; return (& $result $false "The route and sign-in are in place, but the first-run setup did not complete ($($ir.state)), so the application was NOT published. Run Initialization again from the Applications page; it resumes where it stopped.") }
+      }
+    }
+    # 5. Publication (only now: protected and initialized).
+    if ($req.Public) {
+      $cur = @((Read-ServiceRegistry -Settings $settings).services | Where-Object { $_.name -eq $req.Route })[0]
+      $pub = $cur | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+      $pub.cloudflare.publish = $true; $pub.cloudflare.access = $req.Access
+      if ($req.Access -and $pub.PSObject.Properties['auth']) { $pub.auth | Add-Member -NotePropertyName layered -NotePropertyValue $true -Force }
+      $cp = Build-ChangePlan ([pscustomobject]@{ op = 'update'; name = $req.Route; service = $pub; cloudflare = [pscustomobject]@{ automate = $true; accessEmails = @($req.Emails); cleanup = $false } })
+      if ($req.WantsAuthentik -and -not $req.Access -and @($cp.Cloudflare.Actions | Where-Object { $_.Step -eq 'access' -and $_.Kind -in 'create', 'update' }).Count) { & $undo 'The publication would have created a Cloudflare Access application although authentik protects the route.'; return (& $result $false 'Refused: the publication would have added a second login (Cloudflare Access). Rolled back.') }
+      $pr2 = Invoke-ChangePlanSteps $cp $confirmed
+      $did.published = $true
+      if (-not $pr2.ok) { & $stage 'publish' 'failed' (@($pr2.steps | Where-Object { $_.status -eq 'Failed' } | ForEach-Object { "$($_.name): $($_.message)" }) -join ' '); & $undo 'Cloudflare did not accept the publication.'; return (& $result $false 'Cloudflare did not accept the publication; the operation was rolled back.') }
+      $reg = Read-ContractRegistry $settings
+      foreach ($g in @(@(@($reg.instances) | Where-Object { $_.instanceId -eq $p.Owner.instanceId })[0].integrations)) { if ($g.route -eq $req.Route) { $g.publication = [ordered]@{ hostname = $req.Hostname; cloudflare = $true } } }
+      Save-ContractRegistry $settings $reg
+      $j.created = @($j.created) + @($cp.Cloudflare.Actions | Where-Object { $_.Kind -ne 'none' } | ForEach-Object { "cloudflare $($_.Step) $($_.Hostname)" })
+      & $stage 'publish' 'passed' "https://$($req.Hostname) through the Cloudflare Tunnel"
+    }
+  } catch {
+    $msg = $_.Exception.Message
+    & $stage 'error' 'failed' $msg
+    & $undo "Unexpected error: $msg"
+    return (& $result $false "The onboarding failed ($msg) and was rolled back.")
+  }
+  $j.state = 'completed'; $j.finishedAt = (Get-Date).ToUniversalTime().ToString('s') + 'Z'; Save-OnboardingJournal $j
+  Write-Audit 'onboarding-apply' "$($j.operationId) source=$($req.Source) route=$($req.Route) exposure=$($req.Exposure) auth=$($req.Auth) instance=$($p.Owner.instanceId)"
+  return (& $result $true "$($req.Display) is in DTC.")
+}
+
+# Completion and health of one onboarded route: availability (backend), routing, sign-in, initialization and
+# publication are reported separately; a stopped application is never healthy. Read-only (one anonymous request).
+function Get-OnboardingStatus([string]$Route) {
+  $settings = Get-Settings
+  $svc = @((Read-ServiceRegistry -Settings $settings).services | Where-Object { $_.name -eq $Route })[0]
+  if (-not $svc) { return $null }
+  $h = [string]@($svc.hostnames)[0]
+  $routers = Get-TraefikApi $settings '/api/http/routers'
+  $rt = $(if ($null -eq $routers) { $null } else { @($routers | Where-Object { $_.name -eq "svc-$Route@file" })[0] })
+  $router = $(if ($null -eq $routers) { 'unknown' } elseif ($rt) { [string]$rt.status } else { 'missing' })
+  $cstate = 'external'; $container = $null
+  if ($svc.target.type -eq 'docker') { try { $container = @(Get-DockerContainerInventory -ProxyNetwork $settings.ProxyNetwork | Where-Object { $_.name -eq $svc.target.host })[0] } catch { }; $cstate = $(if ($container) { [string]$container.state } else { 'missing' }) }
+  $backend = $null
+  if ($cstate -in 'running', 'external') { try { $backend = Get-BackendVerdict (Test-BackendFromTraefik -Settings $settings -Service $svc) $svc $settings.ProxyNetwork @() } catch { } }
+  $mode = Get-ServiceAuthMode $svc
+  $chal = ''; if ($mode -in 'authentik', 'layered', 'layered-unconfirmed') { try { $chal = [string](Test-IdentityProtection $h).State } catch { $chal = 'error' } }
+  $init = $null; if ($container) { $init = Get-OnboardingInitialization $settings $container }
+  $cfg = $null; try { $cfg = Read-IdentityConfig -Settings $settings } catch { }
+  $bb = $(if ($cfg) { Get-AuthentikBrowserBase ([string]$cfg.authentik.publicUrl) ([string]$cfg.authentik.localUrl) } else { $null })
+  $health = Get-OnboardingHealth -ContainerState $cstate -BackendResult $(if ($backend) { [string]$backend.state } else { '' }) -RouterStatus $router -AuthMode $mode -Challenge $chal -InitState $(if ($init) { [string]$init.state } else { '' }) -WantsAuth ($mode -in 'authentik', 'layered', 'layered-unconfirmed') -Published ([bool]$svc.cloudflare.publish)
+  return [ordered]@{ route = $Route; name = $(if ($svc.PSObject.Properties['displayName'] -and $svc.displayName) { $svc.displayName } else { $Route }); hostname = $h
+    url = $(if ($svc.cloudflare.publish) { "https://$h/" } else { "http://$h/" }); openUrl = (Get-ServiceOpenUrl $svc ([int]$settings.HttpPort))
+    authentikUrl = $(if ($mode -in 'authentik', 'layered', 'layered-unconfirmed' -and $bb -and $bb.Base) { "$($bb.Base)/if/admin/#/core/applications/dm-$Route" } else { '' })
+    container = [ordered]@{ name = $(if ($container) { $container.name } else { '' }); state = $cstate }
+    backend = $(if ($backend) { [ordered]@{ state = [string]$backend.state; label = [string]$backend.label; message = [string]$backend.message } } else { [ordered]@{ state = $(if ($cstate -notin 'running', 'external') { 'stopped' } else { 'unknown' }); label = ''; message = $(if ($cstate -notin 'running', 'external') { "The container is $cstate." } else { '' }) } })
+    router = $router; authentication = [ordered]@{ mode = $mode; label = (Get-AuthModeLabel $mode); challenge = $chal }
+    publication = [ordered]@{ published = [bool]$svc.cloudflare.publish; access = [bool]$svc.cloudflare.access }
+    initialization = $init; health = $health
+    manual = @(if ($init) { @($init.manual) } else { 'No initialization recipe applies: complete the application''s own first-run setup if it has one.' }) }
+}
+
+# --- Initialization endpoints ------------------------------------------------------------------------------------------
+
+function Get-InitializationKey([string]$Text) { return 'i' + (Get-TextSha256 $Text).Substring(0, 12).ToLowerInvariant() }
+function Get-InitializationDir { $d = Join-Path (Get-Settings).InstallPath 'config\initialization'; New-Item -ItemType Directory -Force -Path $d | Out-Null; return $d }
+function Read-InitializationJournal($Settings, [string]$Key) {
+  if ($Key -notmatch '^i[0-9a-f]{12}$') { return $null }
+  $p = Join-Path (Join-Path $Settings.InstallPath 'config\initialization') "$Key.json"
+  if (-not (Test-Path -LiteralPath $p)) { return $null }
+  try { return ([IO.File]::ReadAllText($p) | ConvertFrom-Json) } catch { return $null }
+}
+
+# Where a Guacamole instance's parts are (web container, its database container, names) - read-only. Only the
+# non-secret variables are read (printenv of named keys; passwords are never read).
+function Resolve-InitializationTarget($Settings, $Container) {
+  $web = [string]$Container.name
+  $envOf = { param([string]$c, [string]$k) $r = Invoke-Docker exec $c printenv $k; if ($r.ExitCode -eq 0) { ((@($r.Output) -join '').Trim()) } else { '' } }
+  if ($Container.state -ne 'running') { throw "$web is $($Container.state); initialization needs it running." }
+  $dbHost = & $envOf $web 'POSTGRESQL_HOSTNAME'
+  if (-not $dbHost) { throw "$web does not use PostgreSQL authentication (POSTGRESQL_HOSTNAME is not set); only that back end is automated." }
+  $dbName = & $envOf $web 'POSTGRESQL_DATABASE'
+  $inv = @(Get-DockerContainerInventory -ProxyNetwork $Settings.ProxyNetwork)
+  $shared = @($Container.networks | ForEach-Object { $_.name })
+  $db = @($inv | Where-Object { $_.name -eq $dbHost -or @($_.networks | Where-Object { $shared -contains $_.name -and @($_.aliases) -contains $dbHost }).Count })[0]
+  if (-not $db) { throw "The database container '$dbHost' was not found on a network $web uses." }
+  if ($db.state -ne 'running') { throw "The database container $($db.name) is $($db.state)." }
+  $dbUser = & $envOf $db.name 'POSTGRES_USER'; if (-not $dbUser) { $dbUser = 'postgres' }
+  $ctxEnv = & $envOf $web 'WEBAPP_CONTEXT'
+  $ctxPath = $(if ($ctxEnv -eq 'ROOT') { '/' } elseif ($ctxEnv -match '^[A-Za-z0-9_-]+$') { "/$ctxEnv/" } else { '/guacamole/' })
+  $net = Get-ProbeNetwork $Container $Settings.ProxyNetwork
+  if (-not $net) { throw "$web is on no network a probe container can join." }
+  $key = Get-InitializationKey "guacamole|$([string]$Container.compose.project)|$([string]$Container.compose.service)|$(if (-not $Container.compose.project) { $web })"
+  return [pscustomobject]@{ Key = $key; Version = (Get-ImageVersion ([string]$Container.image)); WebContainer = $web; DbContainer = $db.name; DbUser = $dbUser; DbName = $(if ($dbName) { $dbName } else { 'guacamole_db' })
+    ContextPath = $ctxPath; Network = $net.network; WebTarget = $net.target; Image = [string]$Container.image
+    View = [ordered]@{ container = $web; project = [string]$Container.compose.project; service = [string]$Container.compose.service; database = $db.name } }
+}
+
+function New-InitializationExecutor($Settings, $T, [switch]$ReadOnly) {
+  $secretName = "init-$($T.Key)-admin"
+  $dir = Get-InitializationDir; $jpath = Join-Path $dir "$($T.Key).json"
+  $save = $(if ($ReadOnly) { { param($j) } } else { { param($j) Write-TextFileAtomic $jpath (($j | ConvertTo-Json -Depth 10) + "`n") }.GetNewClosure() })
+  $sv = $(if ($ReadOnly) { { param($v) throw 'read-only' } } else { { param($v) Save-ProtectedSecret -Settings $Settings -Name $secretName -Value $v -Label "Initialization administrator ($($T.WebContainer))" }.GetNewClosure() })
+  $rd = { try { Read-ProtectedSecret -Settings $Settings -Name $secretName } catch { $null } }.GetNewClosure()
+  $exe = New-GuacamoleDockerExecutor @{ DbContainer = $T.DbContainer; DbUser = $T.DbUser; DbName = $T.DbName; WebContainer = $T.WebTarget; Network = $T.Network; ContextPath = $T.ContextPath; Image = $T.Image; ProbeImage = $Settings.TraefikImage } $sv $rd $save $secretName
+  if ($ReadOnly) { $inner = $exe.Sql; $exe.Sql = { param($s) if ($s -match '(?im)^\s*(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|BEGIN)\b') { throw 'read-only' }; & $inner $s }.GetNewClosure(); $exe.Http = { param($a, $b) [pscustomobject]@{ Status = 0; Error = 'read-only' } } }
+  return $exe
+}
+
+function Invoke-InitializationForContainer($Settings, $Container, [string]$AdminUser = 'dtc-admin') {
+  $recipe = Find-InitializationRecipe -Image ([string]$Container.image)
+  if (-not $recipe -or $recipe.kind -ne 'automated') { throw 'No automated initialization applies to this application.' }
+  $t = Resolve-InitializationTarget $Settings $Container
+  $j = Read-InitializationJournal $Settings $t.Key
+  $jj = $(if ($j) { ConvertTo-OrderedTree $j } else { New-InitializationJournal $recipe $t.Key $t.View })
+  $out = Invoke-InitializationRecipe $recipe $jj @{ version = $t.Version; adminUser = $AdminUser } (New-InitializationExecutor $Settings $t)
+  Write-Audit 'initialization' "$($t.Key) recipe=$($recipe.id) container=$($Container.name) state=$($out.state)"
+  return $out
+}
+
+function Find-InitContainer([string]$Name) {
+  if ($Name -notmatch '^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$') { Stop-Request 400 'Invalid container name.' }
+  $settings = Get-Settings
+  $c = @(Get-DockerContainerInventory -ProxyNetwork $settings.ProxyNetwork | Where-Object { $_.name -eq $Name })[0]
+  if (-not $c) { Stop-Request 404 "No container named '$Name'." }
+  $own = @((Get-StackContainerNames $settings).Values)
+  if ($own -contains $c.name) { Stop-Request 400 'The containers of this deployment are not applications.' }
+  return $c
+}
+
+# GET /api/initialization: recipes and journals (no secrets).
+function Get-InitializationData {
+  Assert-Installed
+  $dir = Join-Path (Get-Settings).InstallPath 'config\initialization'
+  $js = @(if (Test-Path -LiteralPath $dir) { Get-ChildItem -LiteralPath $dir -Filter 'i*.json' -File | ForEach-Object { try { [IO.File]::ReadAllText($_.FullName) | ConvertFrom-Json } catch { } } })
+  return [ordered]@{ recipes = @(Get-InitializationRecipes); journals = @($js | ForEach-Object { [ordered]@{ key = $_.key; recipe = $_.recipe; application = $_.application; state = $_.state; target = $_.target; adminUser = $_.adminUser; steps = @($_.steps); updatedAt = $_.updatedAt; runs = $_.runs } }) }
+}
+
+# POST /api/initialization/plan { container }: what the recipe would do, from the application's real state.
+function Invoke-InitializationPlan($Body) {
+  Assert-Installed
+  $c = Find-InitContainer ([string](Get-Field $Body 'container' ''))
+  $v = Get-OnboardingInitialization (Get-Settings) $c
+  if (-not $v) { return [ordered]@{ container = $c.name; recipe = ''; state = 'none'; canApply = $false; manual = @('No initialization recipe applies to this image. Complete its first-run setup in the application itself.') } }
+  foreach ($k in @($State.InitPlans.Keys)) { if (((Get-Date) - $State.InitPlans[$k].Created).TotalMinutes -gt 15) { $State.InitPlans.Remove($k) } }
+  $id = New-RandomKey 12
+  $State.InitPlans[$id] = [pscustomobject]@{ Created = (Get-Date); Container = $c.name; Id = $c.id }
+  $v.planId = $id; $v.container = $c.name
+  $v.canApply = [bool]($v.kind -eq 'automated' -and $v.state -in 'default-credential', 'not-initialized', 'unknown')
+  return $v
+}
+
+# POST /api/initialization/apply { planId, confirm }: runs (or resumes) the recipe. Never returns the password.
+function Invoke-InitializationApply($Body) {
+  Assert-Installed
+  Assert-Confirmed $Body
+  $id = [string](Get-Field $Body 'planId' '')
+  if (-not $id -or -not $State.InitPlans.ContainsKey($id)) { Stop-Request 409 'This preview has expired or was already used. Preview again.' }
+  $p = $State.InitPlans[$id]; $State.InitPlans.Remove($id)
+  $c = Find-InitContainer $p.Container
+  if ($c.id -ne $p.Id) { Stop-Request 409 'The container was recreated since the preview. Preview again.' }
+  try { $j = Invoke-InitializationForContainer (Get-Settings) $c } catch { Stop-Request 409 $_.Exception.Message }
+  return [ordered]@{ ok = ([string]$j.state -in 'initialized', 'already-initialized'); state = [string]$j.state; adminUser = [string]$j.adminUser; secretStored = [bool]$j.secretName; steps = @($j.steps) }
+}
+
+# POST /api/initialization/credential { container, confirm }: the generated administrator password, on explicit request
+# only (the page shows it masked until "Show"); never logged. The response is not cached.
+function Invoke-InitializationCredential($Body) {
+  Assert-Installed
+  Assert-Confirmed $Body
+  $settings = Get-Settings
+  $c = Find-InitContainer ([string](Get-Field $Body 'container' ''))
+  $t = Resolve-InitializationTarget $settings $c
+  $j = Read-InitializationJournal $settings $t.Key
+  if (-not $j -or -not [bool]$j.adminCreatedByDtc) { Stop-Request 404 'DTC did not create an administrator for this application.' }
+  $pw = $null; try { $pw = Read-ProtectedSecret -Settings $settings -Name "init-$($t.Key)-admin" } catch { Stop-Request 409 $_.Exception.Message }
+  if (-not $pw) { Stop-Request 404 'The stored password is missing.' }
+  Write-Audit 'initialization-credential-shown' "$($t.Key) user=$($j.adminUser)"
+  return [ordered]@{ user = [string]$j.adminUser; password = $pw; note = 'Shown once on request; it is stored encrypted for this Windows account. Change it in the application if you like (DTC does not need it afterwards).' }
+}
+
+# Drift of a connected service (it runs outside this Docker engine): its routes, the routers Traefik loaded, the sign-in
+# recorded for them and a real request to the backend from Traefik's network. DTC never changes the service itself.
+function Get-ServiceInstanceDrift($Ctx, $Inst) {
+  $settings = $Ctx.Settings
+  $routes = @($Ctx.Services | Where-Object { $_.PSObject.Properties['owner'] -and $_.owner.instanceId -eq $Inst.instanceId })
+  $f = New-Object System.Collections.ArrayList
+  $loaded = $null; try { $rt = Get-TraefikApi $settings '/api/http/routers'; if ($null -ne $rt) { $loaded = @(@($rt) | ForEach-Object { [string]$_.name }) } } catch { }
+  foreach ($g in @($Inst.integrations)) {
+    $r = @($routes | Where-Object { $_.name -eq $g.route })[0]
+    if (-not $r) { $null = $f.Add((New-DriftFinding 'route-missing' 'error' "The route '$($g.route)' is gone" 'It was created by this integration and is no longer in the service registry.' "route: $($g.route)" (New-Repair 'advice' 'dtc' 'Remove the integration and connect the service again.'))); continue }
+    if ($null -ne $loaded -and $r.enabled -and $loaded -notcontains "svc-$($r.name)@file") { $null = $f.Add((New-DriftFinding 'router-not-loaded' 'error' "Traefik did not load '$($r.name)'" 'The route file exists but Traefik reports no router for it.' "router: svc-$($r.name)@file" (New-Repair 'advice' 'dtc' 'Open Diagnostics; the Traefik log names the reason.'))) }
+    if ($g.protection -and [string]$g.protection.provider -eq 'authentik' -and -not $r.PSObject.Properties['auth']) { $null = $f.Add((New-DriftFinding 'protection-removed' 'error' "The sign-in of '$($r.name)' was removed" 'authentik protected this route when DTC set it up; the route no longer asks for it.' 'auth: none' (New-Repair 'advice' 'dtc' 'Protect it again on the Identity & Access page.'))) }
+    $v = $null; try { $v = Get-BackendVerdict (Test-BackendFromTraefik -Settings $settings -Service $r) $r $settings.ProxyNetwork @() } catch { }
+    if ($v -and $v.state -eq 'failed') { $null = $f.Add((New-DriftFinding 'backend-unreachable' 'error' "Traefik cannot reach $(Get-ServiceUrl $r)" "$($v.label): $($v.message)" "backend: $(Get-ServiceUrl $r)" (New-Repair 'advice' 'external' 'Start the service, or check that it still listens on this address and port. DTC does not change the computer it runs on.'))) }
+  }
+  $findings = $f.ToArray()
+  return [pscustomobject]@{ Instance = $Inst; Container = $null; Routes = $routes; Findings = $findings; Summary = (Get-DriftSummary $findings); Repair = (Get-RepairPlan $findings $routes) }
+}
+
 # Drift of one application: observations gathered here, decisions in lib\Reconcile.psm1.
 function Get-ApplicationDrift($Ctx, [string]$InstanceId) {
   $settings = $Ctx.Settings
   $inst = Find-ContractInstance $Ctx $InstanceId
   $container = $null; $authority = $null; $routes = @(); $expectedVolumes = @(); $volumes = $null
+  if ($inst -and [string](Get-ObProp $inst 'kind' '') -eq 'service') { return (Get-ServiceInstanceDrift $Ctx $inst) }
   if ($inst) {
     $container = Find-InstanceContainer $inst $Ctx.Containers
     if ($container) { $authority = Get-ManagementAuthority $container @($Ctx.Managed | ForEach-Object { [string]$_.project }) $settings.StackName }
@@ -5815,6 +6407,16 @@ function Invoke-ApiRoute($Request, $Body) {
     'POST /api/integrations/protect' { return Invoke-IntegrationProtect $Body }
     'POST /api/integrations/remove/plan' { return Get-IntegrationRemovePlan $Body }
     'POST /api/integrations/remove' { return Invoke-IntegrationRemove $Body }
+    'GET /api/onboarding' { return Get-OnboardingData }
+    'GET /api/onboarding/discover' { return Get-OnboardingDiscoveryData }
+    'POST /api/onboarding/probe' { return Invoke-OnboardingProbe $Body }
+    'POST /api/onboarding/plan' { return Invoke-OnboardingPlan $Body }
+    'POST /api/onboarding/apply' { return Invoke-OnboardingApply $Body }
+    'GET /api/onboarding/status' { Assert-Installed; $st = Get-OnboardingStatus ([string]$Request.Query['route']); if (-not $st) { Stop-Request 404 'No such route.' }; return $st }
+    'GET /api/initialization' { return Get-InitializationData }
+    'POST /api/initialization/plan' { return Invoke-InitializationPlan $Body }
+    'POST /api/initialization/apply' { return Invoke-InitializationApply $Body }
+    'POST /api/initialization/credential' { return Invoke-InitializationCredential $Body }
     'GET /api/provision' { return Get-ProvisionData }
     'POST /api/provision/import' { return Invoke-ProvisionImport $Body }
     'POST /api/provision/catalog' { return Invoke-ProvisionCatalogDraft $Body }
