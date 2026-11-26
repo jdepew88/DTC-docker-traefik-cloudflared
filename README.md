@@ -718,6 +718,8 @@ routes from the old `traefik\dynamic\` folder can be copied over as-is, or re-cr
   restricted to read-only). See [docs/universal-apps.md](docs/universal-apps.md).
 - Credentials are encrypted for one Windows account (DPAPI) and never exported: after a move to another user or PC
   they are entered again; Linux is not supported yet. See [docs/credential-portability.md](docs/credential-portability.md).
+- Manager layout (expanded, compact or hidden sidebar; phone drawer; Services table, combined and list layouts;
+  connection methods; publication settings): [docs/interface.md](docs/interface.md).
 - Release status and the production upgrade/rollback procedure: [docs/release-readiness.md](docs/release-readiness.md),
   [docs/production-upgrade.md](docs/production-upgrade.md).
 - authentik backup and restore: verified on a disposable authentik only; see

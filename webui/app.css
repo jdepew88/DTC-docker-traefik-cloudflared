@@ -137,7 +137,8 @@ a.instance-pill:hover { color: var(--text); border-color: var(--border-strong); 
 .segmented input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 1px; }
 
 .layout { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); min-height: calc(100vh - var(--top)); }
-.layout > div { min-width: 0; }
+.layout > .content-col { grid-column: 2; min-width: 0; }
+.layout > .nav-backdrop { display: none; }
 .rail {
   position: sticky; top: var(--top); align-self: start; height: calc(100vh - var(--top)); overflow-y: auto;
   border-right: 1px solid var(--border); padding: 1rem .75rem 2rem; background: var(--bg-2);
@@ -163,7 +164,51 @@ a.instance-pill:hover { color: var(--text); border-color: var(--border-strong); 
 .rail .rail-note { font-size: .8rem; color: var(--muted); margin: .9rem .5rem 0; }
 
 .mobile-nav { display: none; }
-main { padding: 1.5rem 2rem 5rem; max-width: 1080px; width: 100%; }
+/* Operational pages use the available width (tables allocate columns by content); reading pages keep a reading
+   width. Paragraphs never run wider than a comfortable line, whatever the page width. */
+main { padding: 1.5rem clamp(1rem, 2.2vw, 2.25rem) 5rem; width: 100%; max-width: var(--page-max, 2400px); }
+main[data-page="help"], main[data-page="settings"], main[data-page="setup"], main[data-page="projects"] { --page-max: 1180px; }
+main .card > p, main .callout > p, main .page-head p, main .hint { max-width: 110ch; }
+
+/* --- Sidebar states (app.js applyNav): expanded, compact (icons only, tooltips), hidden; a drawer on narrow windows -- */
+.nav-toggle {
+  appearance: none; display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; margin-left: -.35rem; flex: none;
+  border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text-2); cursor: pointer;
+}
+.nav-toggle:hover { background: var(--surface-2); border-color: var(--border); color: var(--text); }
+.nav-toggle .icon { width: 1.25rem; height: 1.25rem; }
+.rail { display: flex; flex-direction: column; transition: width .15s ease; }
+.rail > ul, .rail > ol { flex: none; }
+.rail-foot { margin-top: auto; padding-top: 1rem; }
+.rail-collapse {
+  appearance: none; display: flex; align-items: center; gap: .6rem; width: 100%; padding: .42rem .55rem; border-radius: 8px;
+  border: 1px solid transparent; background: transparent; color: var(--muted); font: inherit; font-size: .86rem; cursor: pointer;
+}
+.rail-collapse:hover { background: var(--surface); color: var(--text); }
+.rail a .nav-label, .rail-collapse .nav-label { min-width: 0; }
+body[data-nav="compact"] { --rail: 64px; }
+body[data-nav="compact"] .rail { padding: .75rem .5rem 1rem; overflow-x: hidden; }
+body[data-nav="compact"] .rail .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+body[data-nav="compact"] .rail a, body[data-nav="compact"] .rail-collapse { justify-content: center; padding: .5rem; }
+body[data-nav="compact"] .rail a .icon { width: 1.25rem; height: 1.25rem; }
+body[data-nav="compact"] .rail h2 { height: 1px; margin: .6rem .3rem; background: var(--border); overflow: hidden; color: transparent; font-size: 0; }
+body[data-nav="compact"] .rail h2:first-child { margin-top: 0; }
+body[data-nav="compact"] .rail .rail-note { display: none; }
+body[data-nav="hidden"] .layout, body[data-nav-mode="drawer"] .layout { grid-template-columns: minmax(0, 1fr); }
+body[data-nav="hidden"] .layout > .content-col, body[data-nav-mode="drawer"] .layout > .content-col { grid-column: 1; }
+body[data-nav="hidden"] .rail { display: none; }
+.nav-tip {
+  position: fixed; z-index: 70; pointer-events: none; padding: .3rem .55rem; border-radius: 6px; font-size: .82rem; white-space: nowrap;
+  background: var(--surface-3); color: var(--text); border: 1px solid var(--border-strong); box-shadow: 0 6px 18px rgba(0, 0, 0, .3);
+}
+/* Drawer: an overlay above the page; the content keeps its full width. */
+body[data-nav-mode="drawer"] .rail {
+  position: fixed; top: var(--top); left: 0; bottom: 0; z-index: 45; height: auto; width: min(300px, 86vw);
+  transform: translateX(-102%); visibility: hidden; transition: transform .18s ease, visibility 0s linear .18s; box-shadow: 0 0 40px rgba(0, 0, 0, .45);
+}
+body[data-nav-mode="drawer"][data-nav="open"] .rail { transform: none; visibility: visible; transition: transform .18s ease; }
+body[data-nav-mode="drawer"] .rail-foot { display: none; }
+body[data-nav-mode="drawer"] .layout > .nav-backdrop:not([hidden]) { display: block; position: fixed; inset: var(--top) 0 0 0; z-index: 44; background: rgba(3, 7, 15, .55); }
 main:focus { outline: none; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.1rem; }
 .page-head p { margin: 0; color: var(--muted); max-width: 720px; }
@@ -342,14 +387,16 @@ details.more > summary { cursor: pointer; font-weight: 600; color: var(--text-2)
 /* --- Tables, code, diff ---------------------------------------------------------------------------------------------------------- */
 .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); margin-bottom: 1rem; }
 .table { width: 100%; border-collapse: collapse; }
-.table td .mono { overflow-wrap: anywhere; }
+/* break-word (not anywhere): a long name only breaks when it cannot fit at all, so columns are sized by their content
+   instead of being squeezed until container names split mid-word. */
+.table td .mono { overflow-wrap: break-word; }
 .table th, .table td { text-align: left; padding: .6rem .85rem; border-bottom: 1px solid var(--border); vertical-align: top; }
 .table th { font-size: .74rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); background: var(--surface-2); font-weight: 650; }
 .table tr:last-child td { border-bottom: 0; }
-.table td.actions-cell { text-align: right; min-width: 11rem; }
+.table td.actions-cell { text-align: right; width: 1%; }
 .table td.actions-cell .btn { margin: .15rem 0 .15rem .25rem; }
 .table td:first-child { min-width: 9rem; }
-.table .sub { font-size: .84rem; color: var(--muted); overflow-wrap: anywhere; }
+.table .sub { font-size: .84rem; color: var(--muted); overflow-wrap: break-word; }
 .empty { padding: 1rem 1.1rem; margin: 0; color: var(--muted); }
 .output { background: var(--code-bg); color: var(--code-text); border-radius: 8px; padding: .75rem .9rem; overflow: auto; max-height: 420px; font-size: .8rem; margin: .4rem 0 .8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .diff { background: var(--code-bg); color: var(--code-text); border-radius: 8px; padding: .55rem 0; overflow-x: auto; margin: .4rem 0 .8rem; font: .8rem/1.5 var(--mono); }
@@ -499,14 +546,13 @@ dialog::backdrop { background: rgba(5, 8, 12, .65); }
 .quick-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .6rem 0 1rem; }
 
 /* --- Responsive --------------------------------------------------------------------------------------------------------------- */
-@media (max-width: 960px) {
-  .layout { grid-template-columns: 1fr; }
-  .rail { display: none; }
-  .mobile-nav { display: block; position: sticky; top: var(--top); z-index: 20; background: var(--bg-2); border-bottom: 1px solid var(--border); padding: .45rem 1rem; }
-  .mobile-nav select { width: 100%; }
-  .mobile-nav .progress { height: 4px; border-radius: 2px; background: var(--surface-3); margin-top: .45rem; overflow: hidden; }
+@media (max-width: 760px) {
+  .mobile-nav:not([hidden]) { display: block; position: sticky; top: var(--top); z-index: 20; background: var(--bg-2); border-bottom: 1px solid var(--border); padding: .45rem 1rem; }
+  .mobile-nav .progress { height: 4px; border-radius: 2px; background: var(--surface-3); margin-top: .35rem; overflow: hidden; }
   .mobile-nav .progress span { display: block; height: 100%; background: var(--accent); }
   main { padding: 1.1rem 1rem 4rem; }
+}
+@media (max-width: 960px) {
   .topbar .instance-pill { display: none; }
   .xp-layout { grid-template-columns: 1fr; }
   .xp-detail { position: static; max-height: none; }
@@ -621,6 +667,7 @@ dialog::backdrop { background: rgba(5, 8, 12, .65); }
 .launcher-table .app-cell { min-width: 12rem; }
 .launcher-table .signin-cell { min-width: 14rem; }
 .launcher-table .app-host { overflow-wrap: break-word; word-break: normal; }
+.table-wrap:has(> .launcher-table) { container: launcher / inline-size; }
 .launcher-table .chip-row { display: flex; flex-wrap: wrap; gap: .25rem; margin: .3rem 0 0; }
 .launcher-table .chip { max-width: 100%; white-space: normal; }
 .launcher-table .app-diag { margin-top: .35rem; display: grid; gap: .2rem; }
@@ -630,7 +677,7 @@ dialog::backdrop { background: rgba(5, 8, 12, .65); }
 .launcher-table ol.trace { margin: .25rem 0 .5rem 1.25rem; padding: 0; }
 .launcher-table ol.trace code { overflow-wrap: anywhere; }
 /* The wizard panel is narrow below wide desktop widths: each application becomes a stacked card. */
-@media (max-width: 1100px) {
+@container launcher (max-width: 980px) {
   .launcher-table thead { display: none; }
   .launcher-table tr { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .25rem .5rem; padding: .6rem .25rem; border-bottom: 1px solid var(--border); }
   .launcher-table td { border: 0; padding: .1rem .25rem; min-width: 0; }
@@ -677,7 +724,7 @@ ol.gsteps li { margin: .45rem 0; }
 .rt-summary { margin: .4rem 0; overflow-wrap: anywhere; }
 .rt-endpoints { list-style: none; padding: 0; margin: .3rem 0; display: grid; gap: .25rem; }
 .rt-endpoints li { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
-.rt-endpoints code, .rt-detail code { overflow-wrap: anywhere; word-break: break-all; }
+.rt-endpoints code, .rt-detail code { overflow-wrap: anywhere; }
 .rt-chain { display: flex; flex-wrap: wrap; gap: .3rem; padding-left: 1.2rem; margin: .3rem 0; }
 .rt-chain li { margin-right: 1rem; }
 .rt-nets { margin: .3rem 0; padding-left: 1.1rem; }
@@ -708,7 +755,7 @@ ol.gsteps li { margin: .45rem 0; }
 .dep-svc .kv { grid-template-columns: minmax(7.5rem, max-content) minmax(0, 1fr); font-size: .85rem; }
 .dep-svc p { margin: .2rem 0; }
 .dep-table { width: 100%; border-collapse: collapse; font-size: .85rem; }
-.dep-table th, .dep-table td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.dep-table th, .dep-table td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid var(--border); overflow-wrap: break-word; }
 .dep-table tr.mine td:first-child { font-weight: 600; }
 .dep-net summary .chip { margin-left: .25rem; }
 .inst-existing h2 { font-size: 1.05rem; margin: 0 0 .3rem; }
@@ -737,3 +784,125 @@ ol.gsteps li { margin: .45rem 0; }
 .prov-draft h3, #prov-review h3, #prov-result h3 { margin-top: 1.1rem; }
 #prov-ai-preview pre { max-height: 18rem; overflow: auto; white-space: pre-wrap; word-break: break-word; }
 #prov-findings label.check { display: inline-flex; margin-left: .5rem; }
+
+/* --- Shared: endpoints, copy controls, overflow menus ------------------------------------------------------------------ */
+/* Hostnames, URLs and container:port stay on one line; when space runs out they end in an ellipsis (full value in the
+   tooltip and in Details with a copy control) instead of breaking mid-name. */
+.endpoint { display: inline-block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+a.endpoint { color: var(--accent); }
+.btn.icon-only { padding: .2rem .4rem; min-width: 1.95rem; }
+.btn.icon-only .icon { margin: 0; }
+.chip-row { display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; }
+.menu-wrap { position: relative; display: inline-block; }
+.menu-btn { padding-left: .45rem; padding-right: .45rem; }
+.menu-list {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 40; min-width: 14rem; padding: .3rem; display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: 0 14px 32px rgba(0, 0, 0, .35);
+}
+.menu-wrap.up .menu-list { top: auto; bottom: calc(100% + 4px); }
+.menu-item {
+  appearance: none; display: flex; align-items: center; gap: .55rem; width: 100%; padding: .45rem .6rem; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text); font: inherit; font-size: .9rem; text-align: left; cursor: pointer; white-space: nowrap;
+}
+.menu-item:hover, .menu-item:focus-visible { background: var(--surface-3); outline: none; }
+.menu-item:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+.menu-item.danger { color: var(--err); }
+.menu-item .icon { color: var(--muted); }
+.menu-item.danger .icon { color: inherit; }
+
+/* --- Services: one table, three presentations chosen by the width it actually has (container queries) ------------------ */
+.svc-identity-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1rem; }
+.svc-identity-note p { margin: 0; flex: 1 1 28rem; }
+.svc-table-wrap { container: svc / inline-size; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); margin-bottom: 1rem; }
+.svc-table { width: 100%; border-collapse: collapse; }
+.svc-table th, .svc-table td { padding: .55rem .75rem; vertical-align: middle; }
+.svc-table td:first-child { min-width: 0; }
+.svc-table .svc-name { min-width: 11rem; }
+.svc-table .svc-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .5rem; }
+.svc-table .svc-title strong { overflow-wrap: break-word; }
+.svc-table .svc-desc { max-width: 40ch; }
+/* Hostname and destination take fixed shares of the width and never push the table wider than its container
+   (max-width: 0 lets a table cell shrink below its text); an unusually long value ends in an ellipsis. */
+.svc-table td.svc-host, .svc-table td.svc-dest { white-space: nowrap; max-width: 0; }
+.svc-table td.svc-host, .svc-table th.svc-host { width: 22%; }
+.svc-table td.svc-dest, .svc-table th.svc-dest { width: 40%; }
+.svc-table td.svc-access, .svc-table th.svc-access, .svc-table td.svc-route, .svc-table th.svc-route { width: 1%; }
+.svc-table td.svc-dest .endpoint { font-size: .88rem; }
+.svc-table .svc-name { width: 18%; }
+.svc-table .svc-host-line + .svc-host-line { margin-top: .15rem; }
+.svc-table td.svc-access { min-width: 10rem; }
+.svc-table td.svc-route .chip { white-space: nowrap; }
+.svc-table .svc-ctr:not(:empty) { display: block; margin: .25rem 0 0; }
+.svc-table .svc-ctr:empty { display: none; }
+
+.svc-table td.svc-actions, .svc-table th.svc-actions { width: 1%; white-space: nowrap; text-align: right; }
+.svc-actions-row { display: inline-flex; align-items: center; gap: .3rem; }
+.svc-actions-row .btn { margin: 0; }
+.svc-table .svc-inline, .svc-table .svc-route-inline, .menu-item.menu-narrow { display: none; }
+.svc-table .svc-details-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.svc-table .svc-details-btn .icon { transition: transform .15s ease; }
+.svc-table .svc-details-btn[aria-expanded="true"] .icon { transform: rotate(180deg); }
+.svc-table tr.svc-row.expanded td { border-bottom-color: transparent; }
+.svc-table tr.svc-detail > td { background: var(--surface-2); padding: .8rem 1rem 1rem; }
+.svc-detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .6rem 1.5rem; }
+.svc-detail-grid > .svc-detail-block:first-child { grid-column: span 2; }
+.svc-detail-block h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 .4rem; }
+.svc-detail-block p { margin: .25rem 0; }
+.svc-pub { display: flex; align-items: center; gap: .4rem; }
+.svc-detail-actions { margin-top: .8rem; }
+.conn-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.conn { min-width: 0; }
+.conn-head { display: flex; flex-wrap: wrap; gap: .1rem .6rem; align-items: baseline; font-size: .85rem; }
+.conn-label { font-weight: 600; }
+.conn-value { display: flex; align-items: center; gap: .3rem; min-width: 0; }
+.conn-value .endpoint { flex: 0 1 auto; min-width: 0; padding: .2rem .45rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); font-size: .86rem; }
+.conn-value .btn { flex: none; }
+
+/* Desktop below ~1400px of table width: routing status joins the publication column; hostname and destination keep
+   their own columns. */
+@container svc (max-width: 1399px) {
+  .svc-table .svc-route { display: none; }
+  .svc-table .svc-route-inline { display: flex; margin-top: .25rem; }
+  .svc-table .svc-route-inline .svc-ctr:not(:empty) { display: inline; margin: 0; }
+}
+/* Intermediate (side-by-side windows, small laptops): hostname and destination become lines under the name, publication,
+   sign-in and routing share one column, actions stay compact. */
+@container svc (max-width: 1040px) {
+  .svc-table .svc-host, .svc-table .svc-dest, .svc-table .svc-route { display: none; }
+  .svc-table .svc-edit { display: none; }
+  .svc-table .menu-item.menu-narrow { display: flex; }
+  .svc-table .svc-route-inline .svc-ctr:not(:empty) { display: inline; margin: 0; }
+  .svc-table .svc-inline { display: grid; gap: .1rem; margin-top: .25rem; font-size: .88rem; min-width: 0; }
+  .svc-table .svc-route-inline { display: flex; margin-top: .25rem; }
+  .svc-inline-line { display: flex; align-items: center; gap: .35rem; min-width: 0; color: var(--text-2); }
+  .svc-inline-key { flex: none; color: var(--muted); display: inline-flex; }
+  .svc-inline-line .endpoint { min-width: 0; }
+  .svc-table .svc-name { width: 100%; max-width: 0; }
+  .svc-detail-grid > .svc-detail-block:first-child { grid-column: auto; }
+}
+/* Phone and very narrow windows: a compact list. Each entry: name, routing and sign-in status, Open and Details; every
+   other control lives in Details and in the menu. */
+@container svc (max-width: 620px) {
+  .svc-table thead { display: none; }
+  .svc-table, .svc-table tbody { display: block; }
+  .svc-table tr.svc-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .3rem .5rem; padding: .7rem .8rem; border-bottom: 1px solid var(--border); }
+  .svc-table tr.svc-row.expanded { border-bottom-color: transparent; }
+  .svc-table tr.svc-row > td { display: block; padding: 0; border: 0; min-width: 0; width: auto; max-width: none; }
+  .svc-table tr.svc-row > td.svc-host, .svc-table tr.svc-row > td.svc-dest, .svc-table tr.svc-row > td.svc-route { display: none; }
+  .svc-table tr.svc-row > td.svc-name { grid-column: 1 / -1; }
+  .svc-table tr.svc-row > td.svc-access { grid-column: 1 / -1; }
+  .svc-table tr.svc-row > td.svc-actions { grid-column: 1 / -1; text-align: left; }
+  .svc-table .svc-actions-row { display: flex; flex-wrap: wrap; }
+  .svc-table .svc-inline-dest, .svc-table .svc-desc, .svc-table .svc-id { display: none; }
+  .svc-table .svc-edit { display: none; }
+  .svc-table .menu-item.menu-narrow { display: flex; }
+  .svc-table .svc-details-btn span { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
+  .svc-table tr.svc-detail { display: block; }
+  .svc-table tr.svc-detail[hidden] { display: none; }
+  .svc-table tr.svc-detail > td { display: block; border-bottom: 1px solid var(--border); }
+  .svc-detail-actions .btn { flex: 1 1 auto; }
+}
+@media (prefers-reduced-motion: reduce) { .rail, body[data-nav-mode="drawer"] .rail { transition: none; } }
+
+/* Identity & Access: an application reached from the Services page is highlighted. */
+.launcher-table tr.focus-row > td { background: var(--accent-soft); }
