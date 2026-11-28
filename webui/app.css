@@ -748,3 +748,7 @@ ol.gsteps li { margin: .45rem 0; }
 .add-done .chips { margin: .6rem 0; }
 details.advanced { margin: .6rem 0; }
 details.advanced > summary { cursor: pointer; font-weight: 600; }
+/* Claude Code page: image references with digests and file paths wrap inside their card. */
+.agent-req li, .agent-req dd, .agent-req p { overflow-wrap: anywhere; min-width: 0; }
+.agent-req { min-width: 0; }
+.agent-confirm { margin-top: .8rem; }
