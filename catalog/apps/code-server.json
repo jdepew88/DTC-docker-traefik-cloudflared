@@ -1,0 +1,151 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "code-server",
+  "name": "code-server",
+  "category": "development",
+  "section": "development",
+  "description": "VS Code in the browser, running in a container with its own workspace.",
+  "maintainer": "Coder (image: LinuxServer.io)",
+  "license": "MIT",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/linuxserver/docker-code-server"
+  },
+  "docs": [
+    {
+      "title": "LinuxServer.io documentation",
+      "url": "https://docs.linuxserver.io/images/docker-code-server/"
+    },
+    {
+      "title": "code-server documentation",
+      "url": "https://coder.com/docs/code-server"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "untested",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "website": "https://coder.com/docs/code-server",
+  "installable": true,
+  "identifiedBy": [
+    "lscr.io/linuxserver/code-server",
+    "linuxserver/code-server",
+    "ghcr.io/linuxserver/code-server"
+  ],
+  "services": {
+    "app": {
+      "image": "lscr.io/linuxserver/code-server:4.145.2-ls377@sha256:20ffca4512fcfc85dcd5612fb769233c1553192392d2ec417f0859135805f40c",
+      "role": "app",
+      "ports": [
+        {
+          "container": 8443,
+          "protocol": "http",
+          "primary": true
+        }
+      ],
+      "environment": {
+        "PUID": "{{input:puid}}",
+        "PGID": "{{input:pgid}}",
+        "TZ": "{{timezone}}",
+        "PASSWORD": "{{input:password}}",
+        "DEFAULT_WORKSPACE": "/config/workspace"
+      },
+      "volumes": [
+        {
+          "name": "config",
+          "target": "/config",
+          "kind": "volume",
+          "description": "Application settings and database."
+        },
+        {
+          "name": "projects",
+          "target": "/config/workspace/projects",
+          "kind": "folder",
+          "description": "Your projects folder.",
+          "input": "projectsFolder"
+        }
+      ]
+    }
+  },
+  "inputs": [
+    {
+      "id": "puid",
+      "type": "text",
+      "label": "User ID inside the container (PUID)",
+      "default": "1000",
+      "pattern": "^[0-9]{1,6}$",
+      "help": "LinuxServer.io convention. On Docker Desktop, Windows folders ignore Linux ownership, so the default is right unless the files live on a Linux share."
+    },
+    {
+      "id": "pgid",
+      "type": "text",
+      "label": "Group ID inside the container (PGID)",
+      "default": "1000",
+      "pattern": "^[0-9]{1,6}$"
+    },
+    {
+      "id": "password",
+      "type": "password",
+      "label": "Sign-in password",
+      "help": "Leave empty to generate one (shown once)."
+    },
+    {
+      "id": "projectsFolder",
+      "type": "folder",
+      "label": "Projects folder (optional)",
+      "required": false,
+      "help": "e.g. D:\\Code."
+    }
+  ],
+  "privileges": [],
+  "dependencies": [],
+  "security": [
+    "A terminal inside the container: anyone signed in can run any command there and read the mounted folders. Never publish it without authentik or Cloudflare Access."
+  ],
+  "authentication": {
+    "forwardAuth": "compatible",
+    "native": [
+      "password"
+    ],
+    "notes": [
+      "Keep its password even behind authentik."
+    ]
+  },
+  "limitations": [
+    "The web port is plain http despite the number 8443 (LinuxServer.io serves it without TLS); publish it through DTC for HTTPS.",
+    "LinuxServer.io image: PUID/PGID choose the user inside the container; settings in /config stay in a Docker volume (reliable permissions and locking on Docker Desktop). Docker Mods are not enabled."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Settings live in the volumes; an update changes only the pinned image."
+  },
+  "web": {
+    "service": "app",
+    "path": "/",
+    "localPort": 8443
+  },
+  "exposure": {
+    "default": "local"
+  },
+  "resources": {
+    "memoryMB": 500,
+    "diskMB": 947
+  },
+  "download": {
+    "compressedMB": 299,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "not-run",
+    "live": "not-run",
+    "date": "2026-11-28",
+    "notes": "New recipe: not yet installed on a test deployment."
+  }
+}

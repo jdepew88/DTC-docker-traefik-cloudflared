@@ -4,6 +4,7 @@
   "id": "pihole",
   "name": "Pi-hole",
   "category": "networking",
+  "section": "infrastructure",
   "group": "A",
   "description": "Network-wide ad and tracker blocking DNS server with a web dashboard. Installed without changing any DNS setting of this PC or your network.",
   "maintainer": "Pi-hole LLC and contributors",

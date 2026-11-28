@@ -4,6 +4,7 @@
   "id": "dozzle",
   "name": "Dozzle",
   "category": "monitoring",
+  "section": "infrastructure",
   "group": "A",
   "description": "Real-time log viewer for Docker containers in the browser: live tail, search and per-container memory and CPU. Read-only through a socket proxy.",
   "maintainer": "Amir Raminfar and contributors",

@@ -4,6 +4,7 @@
   "id": "apache-guacamole",
   "name": "Apache Guacamole",
   "category": "tools",
+  "section": "identity",
   "group": "D",
   "description": "Remote desktop gateway in the browser: RDP, SSH and VNC to your computers without a client. PostgreSQL stores users and connections.",
   "maintainer": "The Apache Software Foundation (apache/guacamole-client, apache/guacamole-server)",

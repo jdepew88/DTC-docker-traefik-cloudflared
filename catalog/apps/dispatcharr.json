@@ -4,6 +4,7 @@
   "id": "dispatcharr",
   "name": "Dispatcharr",
   "category": "media",
+  "section": "media",
   "group": "C",
   "description": "IPTV playlist, EPG, stream and channel management with HDHomeRun emulation for Plex, Jellyfin and Emby. All-in-one container (its own PostgreSQL and Redis inside).",
   "maintainer": "Dispatcharr contributors",

@@ -4,6 +4,7 @@
   "id": "nextcloud",
   "name": "Nextcloud",
   "category": "files",
+  "section": "storage",
   "group": "D",
   "description": "Your own file sync and sharing cloud with calendars, contacts and office apps. Modular stack: Nextcloud (Apache), background jobs (cron), PostgreSQL and Valkey for caching and file locking.",
   "maintainer": "Nextcloud GmbH and community",

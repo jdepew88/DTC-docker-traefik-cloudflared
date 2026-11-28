@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "metube",
+  "name": "MeTube",
+  "category": "downloading",
+  "section": "downloading",
+  "description": "Web interface for yt-dlp: download videos and audio from YouTube and hundreds of other sites.",
+  "maintainer": "Alex Shnitman and contributors",
+  "license": "AGPL-3.0",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/alexta69/metube"
+  },
+  "docs": [
+    {
+      "title": "MeTube on GitHub",
+      "url": "https://github.com/alexta69/metube#readme"
+    },
+    {
+      "title": "yt-dlp supported sites",
+      "url": "https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "untested",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "website": "https://github.com/alexta69/metube",
+  "installable": true,
+  "services": {
+    "app": {
+      "image": "ghcr.io/alexta69/metube:2026.11.24@sha256:c423654da5b9d29b02a8092713607b906d63d17fd7e0a2f52228218a0d3e2a7b",
+      "role": "app",
+      "ports": [
+        {
+          "container": 8081,
+          "protocol": "http",
+          "primary": true
+        }
+      ],
+      "environment": {
+        "TZ": "{{timezone}}",
+        "DOWNLOAD_DIR": "/downloads",
+        "STATE_DIR": "/downloads/.metube"
+      },
+      "volumes": [
+        {
+          "name": "downloads",
+          "target": "/downloads",
+          "kind": "volume",
+          "description": "Downloaded files.",
+          "input": "downloadFolder"
+        }
+      ]
+    }
+  },
+  "inputs": [
+    {
+      "id": "downloadFolder",
+      "type": "folder",
+      "label": "Download folder (optional)",
+      "required": false,
+      "help": "e.g. D:\\Videos\\MeTube. Empty = a Docker volume."
+    }
+  ],
+  "privileges": [],
+  "dependencies": [],
+  "security": [
+    "No authentication of its own.",
+    "Respect the terms of the sites you download from and copyright law."
+  ],
+  "authentication": {
+    "forwardAuth": "compatible",
+    "native": [],
+    "notes": [
+      "MeTube has no sign-in: anyone who reaches it can download to your disk. Keep it local or behind authentik/Cloudflare Access."
+    ]
+  },
+  "limitations": [
+    "yt-dlp needs regular updates as sites change: update MeTube often."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Settings live in the volumes; an update changes only the pinned image."
+  },
+  "web": {
+    "service": "app",
+    "path": "/",
+    "localPort": 8281
+  },
+  "exposure": {
+    "default": "local"
+  },
+  "resources": {
+    "memoryMB": 200,
+    "diskMB": 922
+  },
+  "download": {
+    "compressedMB": 289,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "not-run",
+    "live": "not-run",
+    "date": "2026-11-28",
+    "notes": "New recipe: not yet installed on a test deployment."
+  }
+}

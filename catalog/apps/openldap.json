@@ -4,6 +4,7 @@
   "id": "openldap",
   "name": "OpenLDAP",
   "category": "authentication",
+  "section": "identity",
   "group": "B",
   "description": "Full OpenLDAP directory server (slapd) for apps that need standard LDAP schemas. No web interface; reachable only on its private network and, if you choose, on this PC.",
   "maintainer": "intechcore (container), OpenLDAP Foundation and Symas (server)",

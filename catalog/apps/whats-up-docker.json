@@ -4,6 +4,7 @@
   "id": "whats-up-docker",
   "name": "What's Up Docker",
   "category": "updates",
+  "section": "infrastructure",
   "group": "A",
   "description": "Notifies you when newer images exist for your containers, with a web interface. Installed notification-only: it never updates anything, and it reads Docker through a read-only socket proxy.",
   "maintainer": "getwud",

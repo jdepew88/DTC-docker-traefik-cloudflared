@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "tailscale",
+  "name": "Tailscale",
+  "category": "networking",
+  "section": "identity",
+  "description": "Joins this Docker engine to your Tailscale network (tailnet) so the apps you choose are reachable from your devices over WireGuard, without opening ports.",
+  "maintainer": "Tailscale Inc.",
+  "license": "BSD-3-Clause",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/tailscale/tailscale"
+  },
+  "docs": [
+    {
+      "title": "Tailscale in Docker",
+      "url": "https://tailscale.com/kb/1282/docker"
+    },
+    {
+      "title": "Userspace networking",
+      "url": "https://tailscale.com/kb/1112/userspace-networking"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "limited",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64",
+    "arm/v7",
+    "386"
+  ],
+  "website": "https://tailscale.com",
+  "installable": true,
+  "services": {
+    "app": {
+      "image": "tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4",
+      "role": "app",
+      "environment": {
+        "TS_AUTHKEY": "{{input:authKey}}",
+        "TS_HOSTNAME": "{{input:hostname}}",
+        "TS_STATE_DIR": "/var/lib/tailscale",
+        "TS_USERSPACE": "true",
+        "TS_ACCEPT_DNS": "false"
+      },
+      "volumes": [
+        {
+          "name": "state",
+          "target": "/var/lib/tailscale",
+          "kind": "volume",
+          "description": "Node identity and keys (keep it: losing it creates a new machine in the tailnet)."
+        }
+      ],
+      "resources": {
+        "memoryMB": 60,
+        "diskMB": 20
+      }
+    }
+  },
+  "inputs": [
+    {
+      "id": "authKey",
+      "type": "secret",
+      "label": "Tailscale auth key",
+      "required": true,
+      "pattern": "^tskey-[A-Za-z0-9_-]{10,200}$",
+      "help": "Create one in the Tailscale admin console (Settings -> Keys). Stored only in this app's .env."
+    },
+    {
+      "id": "hostname",
+      "type": "text",
+      "label": "Machine name in the tailnet",
+      "default": "dtc-docker",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+    }
+  ],
+  "privileges": [],
+  "dependencies": [],
+  "security": [
+    "The auth key grants a machine in your tailnet: use a one-off or tagged key and revoke it after the node has joined."
+  ],
+  "authentication": {
+    "forwardAuth": "not-applicable",
+    "native": [
+      "tailscale"
+    ],
+    "notes": [
+      "Access is controlled by your tailnet ACLs."
+    ]
+  },
+  "limitations": [
+    "Runs in userspace networking mode (no TUN device, no NET_ADMIN): it reaches other containers and can serve as a subnet router or proxy, but it is not a system VPN for Windows.",
+    "For remote access to this Windows PC itself, the Tailscale app for Windows is the better choice; use this container to expose Docker services to the tailnet."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Settings live in the volumes; an update changes only the pinned image."
+  },
+  "web": {
+    "service": "app",
+    "headless": true
+  },
+  "exposure": {
+    "default": "local"
+  },
+  "resources": {
+    "memoryMB": 60,
+    "diskMB": 352
+  },
+  "download": {
+    "compressedMB": 61,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "not-run",
+    "live": "not-run",
+    "date": "2026-11-28",
+    "notes": "New recipe: not yet installed on a test deployment."
+  },
+  "integration": {
+    "layer": "B",
+    "optional": true
+  }
+}

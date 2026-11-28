@@ -4,6 +4,7 @@
   "id": "vaultwarden",
   "name": "Vaultwarden",
   "category": "passwords",
+  "section": "storage",
   "group": "B",
   "description": "Lightweight server compatible with the Bitwarden password manager apps and browser extensions. Vault data is encrypted on your devices; the server stores only ciphertext.",
   "maintainer": "Daniel García and Mathijs van Veluw (BlackDex)",

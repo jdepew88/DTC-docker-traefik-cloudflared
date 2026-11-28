@@ -4,6 +4,7 @@
   "id": "immich",
   "name": "Immich",
   "category": "photos",
+  "section": "storage",
   "group": "C",
   "description": "Self-hosted photo and video library with mobile backup, faces and smart search. Server, machine learning (optional), Valkey and its own PostgreSQL with vector extensions (immich-db).",
   "maintainer": "Immich contributors",

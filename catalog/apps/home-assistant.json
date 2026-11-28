@@ -1,0 +1,113 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "home-assistant",
+  "name": "Home Assistant",
+  "category": "automation",
+  "section": "household",
+  "description": "Open-source home automation: thousands of integrations, dashboards, automations and voice control.",
+  "maintainer": "Open Home Foundation",
+  "license": "Apache-2.0",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/home-assistant/core"
+  },
+  "docs": [
+    {
+      "title": "Home Assistant Container installation",
+      "url": "https://www.home-assistant.io/installation/linux#docker-compose"
+    },
+    {
+      "title": "Reverse proxy (trusted proxies)",
+      "url": "https://www.home-assistant.io/integrations/http/#reverse-proxies"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "limited",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "website": "https://www.home-assistant.io",
+  "installable": true,
+  "aliases": [
+    "homeassistant",
+    "hass"
+  ],
+  "services": {
+    "app": {
+      "image": "ghcr.io/home-assistant/home-assistant:2026.11.2@sha256:493a07e8f6530fc640223f4a0a5248f20a61ca2f718bb1d31efbf08a2c5ea28f",
+      "role": "app",
+      "ports": [
+        {
+          "container": 8123,
+          "protocol": "http",
+          "primary": true
+        }
+      ],
+      "environment": {
+        "TZ": "{{timezone}}"
+      },
+      "volumes": [
+        {
+          "name": "config",
+          "target": "/config",
+          "kind": "volume",
+          "description": "configuration.yaml, automations, database and integrations."
+        }
+      ]
+    }
+  },
+  "inputs": [],
+  "privileges": [],
+  "dependencies": [],
+  "security": [
+    "Create the owner account immediately after installation (onboarding).",
+    "Behind DTC/Traefik, add the proxy to http: trusted_proxies with use_x_forwarded_for, or Home Assistant rejects proxied requests (400)."
+  ],
+  "authentication": {
+    "forwardAuth": "unsuitable",
+    "native": [
+      "local",
+      "mfa"
+    ],
+    "notes": [
+      "The companion apps and voice assistants need direct access to Home Assistant's own sign-in; use its accounts and MFA."
+    ]
+  },
+  "limitations": [
+    "The documented Container installation uses host networking; Docker Desktop cannot give a container the LAN, so device discovery (mDNS, UPnP, HomeKit, Chromecast) does not work: add devices by IP address.",
+    "USB radios (Zigbee, Z-Wave, Bluetooth) cannot be passed to Docker Desktop: use network-attached coordinators (e.g. Ethernet Zigbee coordinators, Z-Wave JS UI on another host) or run Home Assistant OS on separate hardware.",
+    "Add-ons are a Home Assistant OS/Supervised feature and are not available in the Container installation."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Read the release notes (breaking changes) before monthly updates."
+  },
+  "web": {
+    "service": "app",
+    "path": "/",
+    "localPort": 8123
+  },
+  "exposure": {
+    "default": "access"
+  },
+  "resources": {
+    "memoryMB": 600,
+    "diskMB": 1807
+  },
+  "download": {
+    "compressedMB": 643,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "not-run",
+    "live": "not-run",
+    "date": "2026-11-28",
+    "notes": "New recipe: not yet installed on a test deployment."
+  }
+}

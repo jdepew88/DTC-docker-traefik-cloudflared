@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "kasm",
+  "name": "Kasm Workspaces",
+  "category": "tools",
+  "section": "identity",
+  "description": "Browser-delivered desktops and applications in isolated containers (Docker-in-Docker).",
+  "maintainer": "Kasm Technologies (image: LinuxServer.io)",
+  "license": "Kasm Community Edition license (free for limited use)",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/linuxserver/docker-kasm"
+  },
+  "docs": [
+    {
+      "title": "LinuxServer.io documentation",
+      "url": "https://docs.linuxserver.io/images/docker-kasm/"
+    },
+    {
+      "title": "Kasm documentation",
+      "url": "https://kasmweb.com/docs/latest/"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "unsupported",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "website": "https://kasmweb.com",
+  "installable": false,
+  "identifiedBy": [
+    "lscr.io/linuxserver/kasm",
+    "linuxserver/kasm",
+    "ghcr.io/linuxserver/kasm"
+  ],
+  "installNote": "Not installable on Windows Docker Desktop: Kasm runs its own Docker engine inside a privileged container and needs kernel features (cgroups, overlay storage, GPU and audio devices) that Docker Desktop does not give to nested containers reliably. Install it on a Linux Docker host and add it to DTC as a connected service (Add application -> Connect a service).",
+  "inputs": [],
+  "privileges": [],
+  "dependencies": [],
+  "security": [
+    "Requires a privileged container (full control of the host it runs on)."
+  ],
+  "authentication": {
+    "forwardAuth": "unsuitable",
+    "native": [
+      "local",
+      "oidc",
+      "saml",
+      "ldap"
+    ],
+    "notes": [
+      "Kasm has its own users and session handling."
+    ]
+  },
+  "limitations": [
+    "Needs privileged Docker-in-Docker, about 4 GB of memory and 20+ GB of disk for workspace images.",
+    "Kasm Community Edition license limits concurrent sessions."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Settings live in the volumes; an update changes only the pinned image."
+  },
+  "exposure": {
+    "default": "access"
+  },
+  "resources": {
+    "memoryMB": 4096,
+    "diskMB": 20000
+  },
+  "download": {
+    "compressedMB": 292,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "not-run",
+    "live": "not-run",
+    "date": "2026-11-28",
+    "notes": "Not installable on this platform; listed with its requirements."
+  }
+}

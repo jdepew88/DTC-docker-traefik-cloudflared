@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "actual-budget",
+  "name": "Actual Budget",
+  "category": "productivity",
+  "section": "storage",
+  "description": "Local-first personal finance app with envelope budgeting and multi-device sync.",
+  "maintainer": "Actual Budget contributors",
+  "license": "MIT",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/actualbudget/actual"
+  },
+  "docs": [
+    {
+      "title": "Actual documentation",
+      "url": "https://actualbudget.org/docs/"
+    },
+    {
+      "title": "Docker installation",
+      "url": "https://actualbudget.org/docs/install/docker"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "untested",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "website": "https://actualbudget.org",
+  "installable": true,
+  "aliases": [
+    "actual",
+    "actual-server"
+  ],
+  "services": {
+    "app": {
+      "image": "actualbudget/actual-server:26.11.0@sha256:06cf186569cf58d93e12659ff1a517b65b5b0ebee7050a3991d4bd8a1d398da6",
+      "role": "app",
+      "ports": [
+        {
+          "container": 5006,
+          "protocol": "http",
+          "primary": true
+        }
+      ],
+      "volumes": [
+        {
+          "name": "data",
+          "target": "/data",
+          "kind": "volume",
+          "description": "Budget files and server settings."
+        }
+      ]
+    }
+  },
+  "inputs": [],
+  "privileges": [],
+  "dependencies": [],
+  "security": [
+    "Set the server password on first visit: until then anyone who reaches it can."
+  ],
+  "authentication": {
+    "forwardAuth": "caution",
+    "native": [
+      "password",
+      "oidc"
+    ],
+    "notes": [
+      "The server has its own password (set on first visit) and supports OIDC."
+    ]
+  },
+  "limitations": [
+    "Browsers allow the app's encryption and offline storage only on https or http://localhost: open it at http://localhost:<port> locally, or publish it with HTTPS."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Settings live in the volumes; an update changes only the pinned image."
+  },
+  "web": {
+    "service": "app",
+    "path": "/",
+    "localPort": 5006
+  },
+  "exposure": {
+    "default": "access"
+  },
+  "resources": {
+    "memoryMB": 150,
+    "diskMB": 490
+  },
+  "download": {
+    "compressedMB": 116,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "not-run",
+    "live": "not-run",
+    "date": "2026-11-28",
+    "notes": "New recipe: not yet installed on a test deployment."
+  }
+}

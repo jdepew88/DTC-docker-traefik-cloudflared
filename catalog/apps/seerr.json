@@ -1,0 +1,116 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "seerr",
+  "name": "Seerr",
+  "category": "media",
+  "section": "downloading",
+  "description": "Media request manager for Jellyfin, Plex and Emby: users request films and series, which are sent to Radarr and Sonarr. The merged successor of Overseerr and Jellyseerr.",
+  "maintainer": "Seerr team",
+  "license": "MIT",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/seerr-team/seerr"
+  },
+  "docs": [
+    {
+      "title": "Seerr documentation",
+      "url": "https://docs.seerr.dev/"
+    },
+    {
+      "title": "Migration from Overseerr/Jellyseerr",
+      "url": "https://docs.seerr.dev/migration-guide/"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "untested",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "website": "https://seerr.dev",
+  "installable": true,
+  "aliases": [
+    "overseerr",
+    "jellyseerr"
+  ],
+  "services": {
+    "app": {
+      "image": "ghcr.io/seerr-team/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2",
+      "role": "app",
+      "ports": [
+        {
+          "container": 5055,
+          "protocol": "http",
+          "primary": true
+        }
+      ],
+      "environment": {
+        "LOG_LEVEL": "info",
+        "TZ": "{{timezone}}",
+        "PORT": "5055"
+      },
+      "volumes": [
+        {
+          "name": "config",
+          "target": "/app/config",
+          "kind": "volume",
+          "description": "Settings and database."
+        }
+      ]
+    }
+  },
+  "inputs": [],
+  "privileges": [],
+  "dependencies": [],
+  "security": [
+    "The setup wizard connects it to your media server: complete it right after installation."
+  ],
+  "authentication": {
+    "forwardAuth": "caution",
+    "native": [
+      "jellyfin",
+      "plex",
+      "emby",
+      "local",
+      "oidc"
+    ],
+    "notes": [
+      "Users sign in with their media server accounts; mobile clients need direct access."
+    ]
+  },
+  "limitations": [
+    "Existing Overseerr or Jellyseerr data is migrated on first start only when the old /app/config is reused; this recipe starts empty.",
+    "LinuxServer.io's Overseerr image is deprecated; this uses the official Seerr image."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Settings live in the volumes; an update changes only the pinned image."
+  },
+  "web": {
+    "service": "app",
+    "path": "/",
+    "localPort": 5055
+  },
+  "exposure": {
+    "default": "access"
+  },
+  "resources": {
+    "memoryMB": 250,
+    "diskMB": 550
+  },
+  "download": {
+    "compressedMB": 140,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "not-run",
+    "live": "not-run",
+    "date": "2026-11-28",
+    "notes": "New recipe: not yet installed on a test deployment."
+  }
+}

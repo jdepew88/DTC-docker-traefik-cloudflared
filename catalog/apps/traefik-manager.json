@@ -4,6 +4,7 @@
   "id": "traefik-manager",
   "name": "Traefik Manager",
   "category": "management",
+  "section": "infrastructure",
   "group": "A",
   "description": "Web interface to inspect the existing Traefik (routers, services, middlewares, health) and to draft routes. Installed read-only: it reads Traefik's API, and the routes it writes stay in its own folder until an ownership plan is approved.",
   "maintainer": "chr0nzz",

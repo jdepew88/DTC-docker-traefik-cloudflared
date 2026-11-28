@@ -1,0 +1,177 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "syncthing",
+  "name": "Syncthing",
+  "category": "files",
+  "section": "storage",
+  "description": "Continuous peer-to-peer file synchronisation between your devices, without a cloud.",
+  "maintainer": "The Syncthing Foundation (image: LinuxServer.io)",
+  "license": "MPL-2.0",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/linuxserver/docker-syncthing"
+  },
+  "docs": [
+    {
+      "title": "LinuxServer.io documentation",
+      "url": "https://docs.linuxserver.io/images/docker-syncthing/"
+    },
+    {
+      "title": "Syncthing documentation",
+      "url": "https://docs.syncthing.net/"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "untested",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "website": "https://syncthing.net",
+  "installable": true,
+  "identifiedBy": [
+    "lscr.io/linuxserver/syncthing",
+    "linuxserver/syncthing",
+    "ghcr.io/linuxserver/syncthing"
+  ],
+  "services": {
+    "app": {
+      "image": "lscr.io/linuxserver/syncthing:v2.1.7-ls237@sha256:c4207d8f5b66d5f67eedb636b75500b5a04898e9f33299d252f4b966c41a4128",
+      "role": "app",
+      "ports": [
+        {
+          "container": 8384,
+          "protocol": "http",
+          "primary": true
+        },
+        {
+          "container": 22000,
+          "protocol": "tcp",
+          "publish": {
+            "address": "lan",
+            "hostPort": 22000,
+            "when": "openSync"
+          }
+        },
+        {
+          "container": 22000,
+          "protocol": "udp",
+          "publish": {
+            "address": "lan",
+            "hostPort": 22000,
+            "when": "openSync"
+          }
+        },
+        {
+          "container": 21027,
+          "protocol": "udp",
+          "publish": {
+            "address": "lan",
+            "hostPort": 21027,
+            "when": "openSync"
+          }
+        }
+      ],
+      "environment": {
+        "PUID": "{{input:puid}}",
+        "PGID": "{{input:pgid}}",
+        "TZ": "{{timezone}}"
+      },
+      "volumes": [
+        {
+          "name": "config",
+          "target": "/config",
+          "kind": "volume",
+          "description": "Application settings and database."
+        },
+        {
+          "name": "sync",
+          "target": "/data1",
+          "kind": "folder",
+          "description": "Synchronised folder.",
+          "input": "syncFolder"
+        }
+      ]
+    }
+  },
+  "inputs": [
+    {
+      "id": "puid",
+      "type": "text",
+      "label": "User ID inside the container (PUID)",
+      "default": "1000",
+      "pattern": "^[0-9]{1,6}$",
+      "help": "LinuxServer.io convention. On Docker Desktop, Windows folders ignore Linux ownership, so the default is right unless the files live on a Linux share."
+    },
+    {
+      "id": "pgid",
+      "type": "text",
+      "label": "Group ID inside the container (PGID)",
+      "default": "1000",
+      "pattern": "^[0-9]{1,6}$"
+    },
+    {
+      "id": "syncFolder",
+      "type": "folder",
+      "label": "Folder to synchronise",
+      "required": true,
+      "help": "e.g. D:\\Sync. Add more folders later in Syncthing (inside /data1)."
+    },
+    {
+      "id": "openSync",
+      "type": "boolean",
+      "label": "Open the sync ports (22000 TCP/UDP, 21027 UDP) on the network",
+      "default": "true"
+    }
+  ],
+  "privileges": [],
+  "dependencies": [],
+  "security": [
+    "The GUI has no password until you set one: keep it local (default) or set one first."
+  ],
+  "authentication": {
+    "forwardAuth": "caution",
+    "native": [
+      "local"
+    ],
+    "notes": [
+      "Set a GUI user and password in Syncthing (Actions -> Settings -> GUI) before publishing it."
+    ]
+  },
+  "limitations": [
+    "Local discovery (UDP broadcast on 21027) does not cross Docker Desktop's network: devices on the LAN find each other through global discovery or by entering tcp://<this PC>:22000.",
+    "Changes to files in Windows folders are found by periodic scans (file system notifications do not cross Docker Desktop file sharing).",
+    "LinuxServer.io image: PUID/PGID choose the user inside the container; settings in /config stay in a Docker volume (reliable permissions and locking on Docker Desktop). Docker Mods are not enabled."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Settings live in the volumes; an update changes only the pinned image."
+  },
+  "web": {
+    "service": "app",
+    "path": "/",
+    "localPort": 8384
+  },
+  "exposure": {
+    "default": "local"
+  },
+  "resources": {
+    "memoryMB": 150,
+    "diskMB": 267
+  },
+  "download": {
+    "compressedMB": 27,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "not-run",
+    "live": "not-run",
+    "date": "2026-11-28",
+    "notes": "New recipe: not yet installed on a test deployment."
+  }
+}

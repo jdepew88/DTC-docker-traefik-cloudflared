@@ -4,6 +4,7 @@
   "id": "echo",
   "name": "HTTP echo (whoami)",
   "category": "tools",
+  "section": "infrastructure",
   "description": "A tiny web server that answers every request with the request it received. Use it to test a hostname, Cloudflare Access and the whole request path before publishing a real app.",
   "maintainer": "Traefik Labs (traefik/whoami)",
   "license": "Apache-2.0",

@@ -4,6 +4,7 @@
   "id": "shinobi",
   "name": "Shinobi",
   "category": "surveillance",
+  "section": "household",
   "group": "E",
   "description": "Network video recorder for IP cameras (RTSP/ONVIF). Listed with manual setup only: upstream publishes no versioned images and its licence restricts commercial use.",
   "maintainer": "Shinobi Systems",

@@ -4,6 +4,7 @@
   "id": "homepage",
   "name": "Homepage",
   "category": "dashboard",
+  "section": "infrastructure",
   "group": "A",
   "description": "A configurable start page with links to your apps and their status. The first configuration lists the apps installed by this manager; scripts\\Update-HomepageConfig.ps1 refreshes the generated part and keeps your own edits.",
   "maintainer": "gethomepage contributors",

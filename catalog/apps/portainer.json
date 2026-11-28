@@ -4,6 +4,7 @@
   "id": "portainer",
   "name": "Portainer CE",
   "category": "management",
+  "section": "infrastructure",
   "description": "Web interface to manage Docker containers, images, volumes, networks and Compose stacks.",
   "maintainer": "Portainer.io",
   "license": "Zlib",

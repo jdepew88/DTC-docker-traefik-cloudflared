@@ -4,6 +4,7 @@
   "id": "authelia",
   "name": "Authelia",
   "category": "authentication",
+  "section": "identity",
   "group": "B",
   "description": "Lightweight single sign-on and two-factor portal for Traefik forward authentication, with file-backed users (no database or LDAP needed).",
   "maintainer": "Authelia contributors",

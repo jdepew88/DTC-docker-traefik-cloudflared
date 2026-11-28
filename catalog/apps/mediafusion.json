@@ -4,6 +4,7 @@
   "id": "mediafusion",
   "name": "MediaFusion",
   "category": "media",
+  "section": "media",
   "group": "C",
   "description": "Self-hosted Stremio and Kodi add-on that indexes stream sources into its own database. Minimal stack: API, background worker, PostgreSQL and Valkey; Prowlarr is not included.",
   "maintainer": "Mohamed Zumair and contributors",

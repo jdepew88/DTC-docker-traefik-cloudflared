@@ -4,6 +4,7 @@
   "id": "romm",
   "name": "RomM",
   "category": "games",
+  "section": "media",
   "group": "C",
   "description": "Retro game library manager: scans your own ROM collection, fetches artwork and metadata, and plays supported systems in the browser. No games or BIOS files are included.",
   "maintainer": "RomM contributors",

@@ -4,6 +4,7 @@
   "id": "uptime-kuma",
   "name": "Uptime Kuma",
   "category": "monitoring",
+  "section": "infrastructure",
   "description": "Self-hosted monitoring: checks websites, ports and services and notifies you when they go down; status pages included.",
   "maintainer": "Louis Lam and contributors (louislam/uptime-kuma)",
   "license": "MIT",

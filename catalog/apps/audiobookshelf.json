@@ -1,0 +1,137 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "audiobookshelf",
+  "name": "Audiobookshelf",
+  "category": "media",
+  "section": "media",
+  "description": "Audiobook and podcast server with progress sync, mobile apps and podcast downloads.",
+  "maintainer": "advplyr and contributors",
+  "license": "GPL-3.0",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/advplyr/audiobookshelf"
+  },
+  "docs": [
+    {
+      "title": "Docker installation",
+      "url": "https://www.audiobookshelf.org/docs#docker-install"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "untested",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "website": "https://www.audiobookshelf.org",
+  "installable": true,
+  "services": {
+    "app": {
+      "image": "ghcr.io/advplyr/audiobookshelf:2.38.0@sha256:60064c23f32fd9099fd39e82c5132c51701d1221135bbca04cd099b589e1edc3",
+      "role": "app",
+      "ports": [
+        {
+          "container": 80,
+          "protocol": "http",
+          "primary": true
+        }
+      ],
+      "environment": {
+        "TZ": "{{timezone}}"
+      },
+      "volumes": [
+        {
+          "name": "config",
+          "target": "/config",
+          "kind": "volume",
+          "description": "Users, libraries and progress (database)."
+        },
+        {
+          "name": "metadata",
+          "target": "/metadata",
+          "kind": "volume",
+          "description": "Covers, cache and backups."
+        },
+        {
+          "name": "audiobooks",
+          "target": "/audiobooks",
+          "kind": "folder",
+          "description": "Audiobook library.",
+          "input": "audiobookFolder"
+        },
+        {
+          "name": "podcasts",
+          "target": "/podcasts",
+          "kind": "volume",
+          "description": "Podcast library (downloads go here).",
+          "input": "podcastFolder"
+        }
+      ]
+    }
+  },
+  "inputs": [
+    {
+      "id": "audiobookFolder",
+      "type": "folder",
+      "label": "Audiobook folder (optional)",
+      "required": false,
+      "help": "e.g. D:\\Audiobooks."
+    },
+    {
+      "id": "podcastFolder",
+      "type": "folder",
+      "label": "Podcast folder (optional)",
+      "required": false,
+      "help": "Empty = a Docker volume."
+    }
+  ],
+  "privileges": [],
+  "dependencies": [],
+  "security": [
+    "The first account created becomes the root user: create it right after installation."
+  ],
+  "authentication": {
+    "forwardAuth": "caution",
+    "native": [
+      "local",
+      "oidc"
+    ],
+    "notes": [
+      "The mobile apps sign in to Audiobookshelf directly: in front of ForwardAuth they need its OIDC sign-in."
+    ]
+  },
+  "limitations": [
+    "Library scans of Windows folders go through Docker Desktop file sharing: new files may need a manual scan."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Settings live in the volumes; an update changes only the pinned image."
+  },
+  "web": {
+    "service": "app",
+    "path": "/",
+    "localPort": 13378
+  },
+  "exposure": {
+    "default": "access"
+  },
+  "resources": {
+    "memoryMB": 200,
+    "diskMB": 512
+  },
+  "download": {
+    "compressedMB": 125,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "not-run",
+    "live": "not-run",
+    "date": "2026-11-28",
+    "notes": "New recipe: not yet installed on a test deployment."
+  }
+}

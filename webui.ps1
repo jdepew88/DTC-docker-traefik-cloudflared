@@ -1609,6 +1609,7 @@ function Get-CatalogView($M) {
     headless = [bool](Get-Prop2 (& $field 'web' $null) 'headless' $false); postInstall = @(@(& $field 'postInstall' @()) | ForEach-Object { [string](Get-Prop2 $_ 'label' '') })
     components = @(if ($M.PSObject.Properties['services'] -and $M.services) { @($M.services.PSObject.Properties | ForEach-Object { Get-ServiceComponent $M $_.Name } | Select-Object -Unique) })
     manualSetup = @(& $field 'manualSetup' @()); verification = (& $field 'testStatus' $null); website = [string](& $field 'website' '')
+    class = (Get-VerificationClass $M); section = [string](& $field 'section' ''); identifiedBy = @(& $field 'identifiedBy' @())
     optionalPorts = @(if ($M.PSObject.Properties['services'] -and $M.services) { foreach ($sp in $M.services.PSObject.Properties) { foreach ($p in @(Get-Prop2 $sp.Value 'ports' @())) { $pub = Get-Prop2 $p 'publish' $null; if ($pub) {
               [ordered]@{ service = $sp.Name; container = [int]$p.container; protocol = [string]$p.protocol; label = [string](Get-Prop2 $p 'label' ''); hostPort = [int](Get-Prop2 $pub 'hostPort' 0); address = [string](Get-Prop2 $pub 'address' ''); when = [string](Get-Prop2 $pub 'when' '') } } } } })
   }
@@ -1744,6 +1745,84 @@ function Get-DetectedInstallations($Valid, [string[]]$Exclude) {
 # The catalog as the browser sees it: one entry per application (variants listed under it), each with the instances
 # installed on this PC. Reference entries (building blocks) are listed apart; retired entries are not offered at all
 # and only named so the page can explain where they went.
+# --- Application repositories (lib\Repositories.psm1) -------------------------------------------------------------------
+# Metadata only: browsing, searching, refreshing and previewing never pull images or create folders. Importing creates
+# a provisioning draft (POST /api/provision/import), which is reviewed, planned and approved like every other source.
+
+function Get-RepositoriesData {
+  Assert-Installed
+  $settings = Get-Settings
+  $ls = Get-LinuxServerIndex $settings
+  return [ordered]@{ adapters = @(Get-RepositoryAdapters); capabilityNames = @(Get-RepositoryCapabilityNames); settings = (Get-RepositorySettings $settings)
+    linuxserver = [ordered]@{ enabled = $ls.enabled; available = $ls.available; count = @($ls.images).Count; fetchedAt = $ls.fetchedAt; ageHours = $ls.ageHours; stale = $ls.stale; cacheHours = $ls.cacheHours
+      upstreamUpdated = $ls.upstreamUpdated; lastAttempt = $ls.lastAttempt; lastError = $ls.lastError } }
+}
+
+function Get-LinuxServerBrowseData($Query) {
+  Assert-Installed
+  $settings = Get-Settings
+  $ls = Get-LinuxServerIndex $settings
+  $catalog = @(Get-CatalogApps -CatalogDir $CatalogDir | Where-Object { -not @($_.errors).Count })
+  $q = [string]$Query['q']; $cat = [string]$Query['category']
+  if ($q.Length -gt 100) { Stop-Request 400 'The search text is too long.' }
+  $hits = @(Search-LinuxServerImages $ls.images $q $cat -IncludeDeprecated:([string]$Query['deprecated'] -eq '1'))
+  return [ordered]@{ fetchedAt = $ls.fetchedAt; stale = $ls.stale; available = $ls.available; enabled = $ls.enabled; lastError = $ls.lastError; total = @($ls.images).Count
+    images = @($hits | ForEach-Object { [ordered]@{ name = $_.name; description = $_.description; category = $_.category; section = $_.section; version = $_.version; versionDate = $_.versionDate; deprecated = [bool]$_.deprecated
+          architectures = @($_.architectures); tags = @($_.tags); image = $_.image; docsUrl = $_.docsUrl; githubUrl = $_.githubUrl; projectUrl = $_.projectUrl; logo = $_.logo; verified = (Find-VerifiedRecipeFor $_.name $catalog $_.projectUrl)
+          flags = [ordered]@{ privileged = [bool](Get-Prop2 $_.config 'privileged' $false); hostNetwork = ([string](Get-Prop2 $_.config 'networking' '') -eq 'host'); devices = @(Get-Prop2 $_.config 'devices' @()).Count; caps = @(Get-Prop2 $_.config 'caps' @()).Count } } }) }
+}
+
+function Get-LinuxServerPreviewData([string]$Name) {
+  Assert-Installed
+  $ref = Resolve-LinuxServerReference $Name
+  $n = $(if ($ref) { $ref.name } else { ([string]$Name).Trim().ToLowerInvariant() })
+  $ls = Get-LinuxServerIndex (Get-Settings)
+  $img = @($ls.images | Where-Object { $_.name -eq $n })
+  if (-not $img.Count) { Stop-Request 404 $(if ($ls.available) { "LinuxServer.io has no image named '$n'." } else { 'The LinuxServer.io index has not been downloaded yet: refresh it first.' }) }
+  $catalog = @(Get-CatalogApps -CatalogDir $CatalogDir | Where-Object { -not @($_.errors).Count })
+  return (Get-LinuxServerPreview $img[0] $catalog)
+}
+
+function Invoke-RepositoryRefresh($Body) {
+  Assert-Installed
+  $id = [string](Get-Field $Body 'adapter' 'linuxserver')
+  if ($id -ne 'linuxserver') { Stop-Request 400 "The '$id' repository has no index to refresh." }
+  $settings = Get-Settings
+  if (-not (Get-RepositorySettings $settings).linuxserver.enabled) { Stop-Request 409 'The LinuxServer.io repository is turned off.' }
+  $r = Update-LinuxServerIndex $settings
+  Write-Audit 'repository-refresh' "linuxserver ok=$($r.ok)"
+  return $r
+}
+
+function Invoke-RepositorySettings($Body) {
+  Assert-Installed
+  try { $r = Save-RepositorySettings (Get-Settings) $Body } catch { Stop-Request 400 $_.Exception.Message }
+  Write-Audit 'repository-settings' (($r | ConvertTo-Json -Compress -Depth 4))
+  return $r
+}
+
+function Invoke-RepositoryResolve($Body) {
+  $t = ([string](Get-Field $Body 'text' '')).Trim()
+  if (-not $t -or $t.Length -gt 512) { Stop-Request 400 'Paste a link or an image name (at most 512 characters).' }
+  $r = Resolve-RepositoryReference $t
+  $catalog = @(Get-CatalogApps -CatalogDir $CatalogDir | Where-Object { -not @($_.errors).Count })
+  $verified = $null
+  if ($r -and $r.adapter -eq 'linuxserver') { $verified = Find-VerifiedRecipeFor $r.reference.name $catalog }
+  return [ordered]@{ text = $t; resolved = $r; verified = $verified; capabilities = $(if ($r) { @(Get-RepositoryAdapters | Where-Object { $_.id -eq $r.adapter })[0].capabilities } else { $null }) }
+}
+
+function Invoke-BundlePlan($Body) {
+  $id = [string](Get-Field $Body 'id' '')
+  $b = @(Get-CatalogBundles $CatalogDir | Where-Object { [string]$_.id -eq $id })
+  if (-not $b.Count) { Stop-Request 404 "No bundle '$id'." }
+  $catalog = @(Get-CatalogApps -CatalogDir $CatalogDir | Where-Object { -not @($_.errors).Count })
+  $sel = Get-Field $Body 'selected' $null
+  $res = $null
+  try { $h = Get-HostResources; $res = [ordered]@{ freeMemoryMB = [Math]::Min([int]$h.windowsFreeMB, $(if ($h.dockerTotalMB) { [int]$h.dockerFreeMB } else { [int]$h.windowsFreeMB })); freeDiskMB = [int]$h.projectsDiskFreeMB } } catch { }
+  if ($null -ne $sel) { return (Get-BundlePlan $b[0] $catalog -Selected @(@($sel) | ForEach-Object { [string]$_ }) -HostResources $res) }
+  return (Get-BundlePlan $b[0] $catalog -HostResources $res)
+}
+
 function Get-CatalogData {
   $apps = @(Get-CatalogApps -CatalogDir $CatalogDir)
   $valid = @($apps | Where-Object { -not @($_.errors).Count })
@@ -1782,6 +1861,8 @@ function Get-CatalogData {
     retired = @($valid | Where-Object { (Get-ManifestAvailability $_.manifest) -eq 'retired' } | ForEach-Object { [ordered]@{ id = $_.id; name = [string]$_.manifest.name; date = [string](Get-Prop2 $_.manifest.retired 'date' ''); note = [string]$_.manifest.retired.note; replacement = @(Get-Prop2 $_.manifest.retired 'replacement' @()); installed = @(& $instanceList $_.id).Count } })
     invalid = @($apps | Where-Object { @($_.errors).Count } | ForEach-Object { [ordered]@{ file = $_.file; errors = @($_.errors) } })
     host = $hostInfo
+    sections = (Get-CatalogSections); classes = (Get-VerificationClassLabels); bundles = @(Get-CatalogBundles $CatalogDir)
+    repositories = @(Get-RepositoryAdapters | ForEach-Object { [ordered]@{ id = $_.id; name = $_.name; layer = $_.layer; trust = $_.trust } })
     sources = @([ordered]@{ type = 'curated'; name = 'Curated catalog (this manager)'; enabled = $true },
       [ordered]@{ type = 'github-compose'; name = 'GitHub Compose repositories'; enabled = $false }, [ordered]@{ type = 'docker-hub'; name = 'Docker Hub (image discovery only)'; enabled = $false },
       [ordered]@{ type = 'ghcr'; name = 'GitHub Container Registry (image discovery only)'; enabled = $false }, [ordered]@{ type = 'unraid-xml'; name = 'Unraid templates (import)'; enabled = $false },
@@ -6379,11 +6460,16 @@ function Resolve-AgentSource([string]$Query) {
   if ($q.Length -gt 512) { Stop-Request 400 'The text is too long (at most 512 characters).' }
   $settings = Get-Settings
   $kind = Get-AppSourceKind $q
+  $lsRef = Resolve-LinuxServerReference $q
   $isLink = $q -match '^[A-Za-z][A-Za-z0-9+.-]*://'
   $norm = { param([string]$s) ($s.ToLowerInvariant() -replace '[^a-z0-9]', '') }
   $guidance = New-Object System.Collections.ArrayList
   $classification = 'name'; $linkCheck = $null; $image = ''
-  if ($isLink) {
+  if ($lsRef) {
+    # LinuxServer.io links and image names are resolved through its documented API (the link itself is never fetched).
+    $classification = 'supported-link'; $image = "lscr.io/linuxserver/$($lsRef.name)"; $linkCheck = [ordered]@{ ok = $true; reason = '' }
+    $null = $guidance.Add("LinuxServer.io image '$($lsRef.name)': import it (POST /api/agent/import with url=$q); the draft is built from LinuxServer.io's structured parameters and pinned by digest.")
+  } elseif ($isLink) {
     $chk = Test-ImportUrl -Url $q -SkipDns
     $linkCheck = [ordered]@{ ok = [bool]$chk.Ok; reason = [string]$chk.Reason }
     if ($kind.Kind -eq 'unraid-ca') { $classification = 'unsupported-link'; $null = $guidance.Add([string]$kind.Note) }
@@ -6415,14 +6501,17 @@ function Resolve-AgentSource([string]$Query) {
   } else { $dockerNote = 'Docker did not answer: running containers were not checked.' }
   $drafts = @(Get-ChildItem -LiteralPath (Get-ProvisionDir 'drafts') -Filter '*.json' -File | ForEach-Object { try { [IO.File]::ReadAllText($_.FullName) | ConvertFrom-Json } catch { } } | Where-Object { $_ -and (([string]$_.url -and [string]$_.url -eq $q) -or ($words -and (& $norm ([string]$_.manifest.id)) -eq $words)) } | ForEach-Object { [ordered]@{ draftId = [string]$_.draftId; name = [string]$_.manifest.name; kind = [string]$_.kind; url = [string]$_.url } })
   $exact = @($matches2 | Where-Object { $_.match -in 'exact', 'image', 'source' -and $_.availability -eq 'offered' })
+  $lsHit = $null
+  try { $lsName = $(if ($lsRef) { $lsRef.name } else { $words }); if ($lsName) { $lsImg = @((Get-LinuxServerIndex $settings).images | Where-Object { $_.name -eq $lsName -or ($_.name -replace '[^a-z0-9]', '') -eq $words }); if ($lsImg.Count) { $lsHit = [ordered]@{ name = $lsImg[0].name; image = $lsImg[0].image; description = $lsImg[0].description; deprecated = [bool]$lsImg[0].deprecated; docsUrl = $lsImg[0].docsUrl; version = $lsImg[0].version } } } } catch { }
+  if ($lsHit -and $classification -eq 'name') { $null = $guidance.Add("LinuxServer.io publishes '$($lsHit.name)' ($($lsHit.image)): if the person asked for LinuxServer.io, or no curated entry exists, import $($lsHit.docsUrl).$(if ($lsHit.deprecated) { ' It is deprecated.' })") }
   $ambiguous = ($exact.Count -gt 1) -or (-not $exact.Count -and @($matches2 | Where-Object { $_.match -eq 'partial' }).Count -gt 1)
   if ($installed.Count -or $contract.Count -or $running.Count) { $null = $guidance.Add('Something matching already exists on this PC: never install a second copy silently. Ask whether to manage the existing one (Installed apps / Applications pages), integrate it (integration plan) or install a separate instance (anotherInstance).') }
   if ($ambiguous) { $null = $guidance.Add('Several catalog entries match: ask which one is meant before planning.') }
   elseif ($exact.Count -eq 1 -and $exact[0].installable) { $null = $guidance.Add("Curated catalog entry '$($exact[0].id)' is the preferred source (POST /api/agent/catalog-draft).") }
   if ($classification -eq 'name' -and -not $exact.Count) { $null = $guidance.Add('Not in the catalog: find the official upstream project (its GitHub repository or the image its maintainers publish), confirm it with the person, then import that link. Do not guess between similarly named projects.') }
-  $next = $(if ($classification -eq 'unsupported-link') { 'ask-for-supported-source' } elseif ($ambiguous) { 'ask-which-one' } elseif ($installed.Count -or $contract.Count -or $running.Count) { 'ask-existing-or-new' } elseif ($exact.Count -eq 1 -and $exact[0].installable) { 'catalog-draft' } elseif ($classification -in 'supported-link', 'image') { 'import' } else { 'find-official-source' })
+  $next = $(if ($classification -eq 'unsupported-link') { 'ask-for-supported-source' } elseif ($ambiguous) { 'ask-which-one' } elseif ($installed.Count -or $contract.Count -or $running.Count) { 'ask-existing-or-new' } elseif ($exact.Count -eq 1 -and $exact[0].installable) { 'catalog-draft' } elseif ($classification -in 'supported-link', 'image') { 'import' } elseif ($lsHit) { 'import-linuxserver' } else { 'find-official-source' })
   return [ordered]@{ query = $q; classification = $classification; sourceKind = [string]$kind.Kind; link = $linkCheck; catalog = $matches2; installed = $installed; applications = $contract; containers = $running; drafts = $drafts
-    ambiguous = [bool]$ambiguous; next = $next; guidance = @($guidance); note = $dockerNote }
+    ambiguous = [bool]$ambiguous; next = $next; guidance = @($guidance); note = $dockerNote; linuxserver = $lsHit }
 }
 
 # --- Summaries a person approves (built on the server from the stored plan, never from text an agent sent) ---
@@ -6744,6 +6833,9 @@ function Invoke-AgentRoute($Request, $Body, $Token) {
     'GET /api/agent/services' { return Get-AgentServicesData }
     'GET /api/agent/claims' { Assert-Installed; return Get-HostnameClaimsData ([string]$Request.Query['hostname']) '' }
     'GET /api/agent/resolve' { return Resolve-AgentSource ([string]$Request.Query['q']) }
+    'GET /api/agent/repositories' { return Get-RepositoriesData }
+    'GET /api/agent/repositories/linuxserver' { return Get-LinuxServerBrowseData $Request.Query }
+    'GET /api/agent/repositories/linuxserver/preview' { return Get-LinuxServerPreviewData ([string]$Request.Query['name']) }
     'GET /api/agent/drafts' { return Get-AgentDraftsData }
     'GET /api/agent/draft' { Assert-Installed; return Get-ProvisionDraftView (Read-ProvisionDraft ([string]$Request.Query['id'])) }
     'GET /api/agent/operation' { Assert-Installed; return Read-ProvisionJournal ([string]$Request.Query['id']) }
@@ -6881,6 +6973,14 @@ function Invoke-ApiRoute($Request, $Body) {
     'POST /api/docker/connect' { return Invoke-NetworkConnect $Body }
     'POST /api/services/health' { return Invoke-ServiceHealth $Body }
     'GET /api/catalog' { return Get-CatalogData }
+    'GET /api/catalog/bundles' { return [ordered]@{ bundles = @(Get-CatalogBundles $CatalogDir) } }
+    'POST /api/catalog/bundles/plan' { return Invoke-BundlePlan $Body }
+    'GET /api/repositories' { return Get-RepositoriesData }
+    'GET /api/repositories/linuxserver' { return Get-LinuxServerBrowseData $Request.Query }
+    'GET /api/repositories/linuxserver/preview' { return Get-LinuxServerPreviewData ([string]$Request.Query['name']) }
+    'POST /api/repositories/refresh' { return Invoke-RepositoryRefresh $Body }
+    'POST /api/repositories/settings' { return Invoke-RepositorySettings $Body }
+    'POST /api/repositories/resolve' { return Invoke-RepositoryResolve $Body }
     'GET /api/catalog/defaults' { try { $cm = Get-CatalogApp -CatalogDir $CatalogDir -Id ([string]$Request.Query['id']) } catch { Stop-Request 404 $_.Exception.Message }; Assert-Installed; return Get-AppDefaults $cm (Get-Settings) }
     'POST /api/catalog/plan' { return Invoke-AppPlan $Body }
     'POST /api/catalog/apply' { return Invoke-AppApply $Body }

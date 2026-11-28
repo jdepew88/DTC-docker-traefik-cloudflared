@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "stirling-pdf",
+  "name": "Stirling-PDF",
+  "category": "productivity",
+  "section": "storage",
+  "description": "Local web toolbox for PDF files: merge, split, convert, OCR, compress, sign and more. Files are processed on this PC.",
+  "maintainer": "Stirling Tools",
+  "license": "MIT (core)",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/Stirling-Tools/Stirling-PDF"
+  },
+  "docs": [
+    {
+      "title": "Stirling-PDF documentation",
+      "url": "https://docs.stirlingpdf.com/"
+    },
+    {
+      "title": "Docker installation",
+      "url": "https://docs.stirlingpdf.com/Installation/Docker%20Install"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "untested",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "website": "https://www.stirlingpdf.com",
+  "installable": true,
+  "services": {
+    "app": {
+      "image": "stirlingtools/stirling-pdf:3.5.0@sha256:f5a38801f2dd551c26d0089ee3ea48d86a565e3adb414cb31e974bc9562cb48a",
+      "role": "app",
+      "ports": [
+        {
+          "container": 8080,
+          "protocol": "http",
+          "primary": true
+        }
+      ],
+      "environment": {
+        "DISABLE_ADDITIONAL_FEATURES": "true",
+        "LANGS": "en_GB",
+        "SYSTEM_DEFAULTLOCALE": "en-GB"
+      },
+      "volumes": [
+        {
+          "name": "configs",
+          "target": "/configs",
+          "kind": "volume",
+          "description": "Settings."
+        },
+        {
+          "name": "tessdata",
+          "target": "/usr/share/tessdata",
+          "kind": "volume",
+          "description": "OCR language data."
+        }
+      ]
+    }
+  },
+  "inputs": [],
+  "privileges": [],
+  "dependencies": [],
+  "security": [],
+  "authentication": {
+    "forwardAuth": "compatible",
+    "native": [],
+    "notes": [
+      "Without its optional login, anyone who reaches it can use it; protect it before publishing."
+    ]
+  },
+  "limitations": [
+    "The image is large (about 1 GB to download) and uses about 1 GB of memory while converting."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Settings live in the volumes; an update changes only the pinned image."
+  },
+  "web": {
+    "service": "app",
+    "path": "/",
+    "localPort": 8380
+  },
+  "exposure": {
+    "default": "access"
+  },
+  "resources": {
+    "memoryMB": 1024,
+    "diskMB": 2862
+  },
+  "download": {
+    "compressedMB": 1065,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "not-run",
+    "live": "not-run",
+    "date": "2026-11-28",
+    "notes": "New recipe: not yet installed on a test deployment."
+  }
+}

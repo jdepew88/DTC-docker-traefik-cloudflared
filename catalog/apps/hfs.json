@@ -4,6 +4,7 @@
   "id": "hfs",
   "name": "HFS (HTTP File Server)",
   "category": "files",
+  "section": "storage",
   "group": "D",
   "description": "Share files from one folder you choose through a web page, with accounts, upload permissions and an admin panel (HFS 3).",
   "maintainer": "Massimo Melina (rejetto)",

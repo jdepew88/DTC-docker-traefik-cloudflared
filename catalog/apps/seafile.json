@@ -1,0 +1,236 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "seafile",
+  "name": "Seafile",
+  "category": "files",
+  "section": "storage",
+  "description": "File sync and share with libraries, versioning, client apps and online previews.",
+  "maintainer": "Seafile Ltd.",
+  "license": "AGPL-3.0 (server), Apache-2.0 (clients)",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/haiwen/seafile"
+  },
+  "docs": [
+    {
+      "title": "Seafile CE with Docker",
+      "url": "https://manual.seafile.com/latest/setup/setup_ce_by_docker/"
+    },
+    {
+      "title": "Seafile manual",
+      "url": "https://manual.seafile.com/latest/"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "untested",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "website": "https://www.seafile.com",
+  "installable": true,
+  "services": {
+    "app": {
+      "image": "seafileltd/seafile-mc:13.0.30@sha256:92df4680b5cbf2cdb0c7257942a9bea42b1c297aad9eab6bbd017e53f1ccfc2f",
+      "role": "app",
+      "ports": [
+        {
+          "container": 80,
+          "protocol": "http",
+          "primary": true
+        }
+      ],
+      "environment": {
+        "SEAFILE_MYSQL_DB_HOST": "{{service:db}}",
+        "SEAFILE_MYSQL_DB_PORT": "3306",
+        "SEAFILE_MYSQL_DB_USER": "seafile",
+        "SEAFILE_MYSQL_DB_PASSWORD": "{{input:dbPassword}}",
+        "INIT_SEAFILE_MYSQL_ROOT_PASSWORD": "{{input:dbRootPassword}}",
+        "SEAFILE_MYSQL_DB_CCNET_DB_NAME": "ccnet_db",
+        "SEAFILE_MYSQL_DB_SEAFILE_DB_NAME": "seafile_db",
+        "SEAFILE_MYSQL_DB_SEAHUB_DB_NAME": "seahub_db",
+        "TIME_ZONE": "{{timezone}}",
+        "JWT_PRIVATE_KEY": "{{input:jwtKey}}",
+        "INIT_SEAFILE_ADMIN_EMAIL": "{{input:adminEmail}}",
+        "INIT_SEAFILE_ADMIN_PASSWORD": "{{input:adminPassword}}",
+        "SEAFILE_SERVER_HOSTNAME": "{{input:serverHost}}",
+        "SEAFILE_SERVER_PROTOCOL": "{{input:serverProtocol}}",
+        "CACHE_PROVIDER": "memcached",
+        "MEMCACHED_HOST": "{{service:cache}}",
+        "MEMCACHED_PORT": "11211",
+        "ENABLE_SEADOC": "false",
+        "NON_ROOT": "false"
+      },
+      "volumes": [
+        {
+          "name": "data",
+          "target": "/shared",
+          "kind": "volume",
+          "description": "Libraries, configuration and logs."
+        }
+      ],
+      "dependsOn": [
+        {
+          "service": "db",
+          "condition": "service_healthy"
+        },
+        {
+          "service": "cache",
+          "condition": "service_started"
+        }
+      ]
+    },
+    "db": {
+      "image": "mariadb:11.8@sha256:d36f18d65a0459510b8b0f643b226a6d299e3206486e2b64ff20754a6d291707",
+      "role": "database",
+      "label": "MariaDB",
+      "stateful": true,
+      "environment": {
+        "MYSQL_ROOT_PASSWORD": "{{input:dbRootPassword}}",
+        "MYSQL_LOG_CONSOLE": "true",
+        "MARIADB_AUTO_UPGRADE": "1"
+      },
+      "volumes": [
+        {
+          "name": "mysql",
+          "target": "/var/lib/mysql",
+          "kind": "volume",
+          "description": "Seafile databases (MariaDB 11.8 LTS)."
+        }
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "healthcheck.sh",
+          "--connect",
+          "--innodb_initialized"
+        ],
+        "interval": "10s",
+        "timeout": "5s",
+        "retries": 10,
+        "start_period": "30s"
+      },
+      "resources": {
+        "memoryMB": 200,
+        "diskMB": 400
+      }
+    },
+    "cache": {
+      "image": "memcached:1.6.45@sha256:6b0fd5e4e0d5cce66bb9262363324e35fa3873866aa6f6f8f31acb4a10934923",
+      "role": "cache",
+      "label": "Memcached",
+      "command": [
+        "memcached",
+        "-m",
+        "256"
+      ],
+      "resources": {
+        "memoryMB": 260,
+        "diskMB": 10
+      }
+    }
+  },
+  "inputs": [
+    {
+      "id": "adminEmail",
+      "type": "text",
+      "label": "Administrator email (sign-in name)",
+      "required": true,
+      "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    },
+    {
+      "id": "adminPassword",
+      "type": "password",
+      "label": "Administrator password"
+    },
+    {
+      "id": "serverHost",
+      "type": "text",
+      "label": "Address clients use (host[:port])",
+      "default": "127.0.0.1:8300",
+      "pattern": "^[A-Za-z0-9.-]+(:[0-9]{2,5})?$",
+      "help": "The host name (and port) in links Seafile generates. Change it in .env when you publish it under a hostname."
+    },
+    {
+      "id": "serverProtocol",
+      "type": "text",
+      "label": "Protocol in generated links",
+      "default": "http",
+      "pattern": "^https?$"
+    },
+    {
+      "id": "dbPassword",
+      "type": "generated",
+      "bytes": 24,
+      "label": "Database password"
+    },
+    {
+      "id": "dbRootPassword",
+      "type": "generated",
+      "bytes": 24,
+      "label": "Database root password"
+    },
+    {
+      "id": "jwtKey",
+      "type": "generated",
+      "bytes": 32,
+      "label": "JWT signing key"
+    }
+  ],
+  "privileges": [],
+  "dependencies": [
+    "MariaDB 11.8 (own stack)",
+    "Memcached (own stack)"
+  ],
+  "security": [
+    "The database root password is used only for the first initialisation; it stays in .env (restricted)."
+  ],
+  "authentication": {
+    "forwardAuth": "unsuitable",
+    "native": [
+      "local",
+      "oidc",
+      "ldap",
+      "saml"
+    ],
+    "notes": [
+      "Desktop and mobile sync clients talk to Seafile directly; use its OIDC or LDAP sign-in instead of ForwardAuth."
+    ]
+  },
+  "limitations": [
+    "Image published for x86-64 only (an ARM build exists as separate testing tags).",
+    "The documented setup uses Redis by default; this recipe uses the supported Memcached option to stay small.",
+    "SeaDoc (online document editing) is not included."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Settings live in the volumes; an update changes only the pinned image."
+  },
+  "web": {
+    "service": "app",
+    "path": "/",
+    "localPort": 8300
+  },
+  "exposure": {
+    "default": "access"
+  },
+  "resources": {
+    "memoryMB": 1100,
+    "diskMB": 1635
+  },
+  "download": {
+    "compressedMB": 574,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "not-run",
+    "live": "not-run",
+    "date": "2026-11-28",
+    "notes": "New recipe: not yet installed on a test deployment."
+  }
+}

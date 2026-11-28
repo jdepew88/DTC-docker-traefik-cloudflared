@@ -4,6 +4,7 @@
   "id": "jellyfin",
   "name": "Jellyfin",
   "category": "media",
+  "section": "media",
   "description": "Free media server for your films, series, music and photos, with apps for TVs, phones and browsers.",
   "maintainer": "The Jellyfin project",
   "license": "GPL-2.0-only",

@@ -4,6 +4,7 @@
   "id": "gitea",
   "name": "Gitea",
   "category": "development",
+  "section": "development",
   "group": "D",
   "description": "Self-hosted Git service: repositories, pull requests, issues, packages and CI (Actions). Gitea with its own PostgreSQL; Git over SSH optional.",
   "maintainer": "The Gitea Authors",

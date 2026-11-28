@@ -43,6 +43,11 @@ $script:ComponentPattern = '^[a-z][a-z0-9-]{0,19}$'
 # CPU architectures as Docker names them; imported drafts use the platform form (linux/amd64), curated manifests the short one.
 $script:Architectures = '^(linux/)?(amd64|arm64|arm/v[5-8]|386|ppc64le|riscv64|s390x)$'
 $script:ForwardAuthFit = @('compatible', 'caution', 'unsuitable', 'not-applicable')
+# Linux capabilities a curated service may add (a VPN gateway manages its tunnel interface). Anything else needs a
+# privileged container, which the manifest must declare and the plan shows.
+$script:AllowedCaps = @('NET_ADMIN')
+# Catalog sections (lib\Repositories.psm1 Get-CatalogSections names them).
+$script:Sections = @('infrastructure', 'identity', 'media', 'downloading', 'storage', 'development', 'household', 'building-blocks')
 # Imported drafts have not been assessed; only curated manifests must state a fit.
 $script:ForwardAuthFitImported = @($script:ForwardAuthFit) + 'unknown'
 
@@ -110,6 +115,7 @@ function Test-AppManifest($M, [switch]$AllowImported) {
     if ($script:LiveStates -notcontains [string](Get-Prop $ver 'live' '')) { & $add "testStatus.live must be one of $($script:LiveStates -join ', ')" }
     if ((Get-Prop $ver 'date' '') -and [string]$ver.date -notmatch '^\d{4}-\d{2}-\d{2}$') { & $add 'testStatus.date must be YYYY-MM-DD' }
   }
+  if ((Get-Prop $M 'section' '') -and $script:Sections -notcontains [string]$M.section -and -not [bool](Get-Prop $M 'installable' $false)) { & $add "section must be one of $($script:Sections -join ', ')" }
   if (-not [bool](Get-Prop $M 'installable' $false)) { if (-not [string](Get-Prop $M 'installNote' '') -and $availability -ne 'retired') { & $add 'a manifest that is not installable needs installNote' }; return $e.ToArray() }
   # Curated, installable manifests describe what the catalog shows before installation.
   if ($sourceType -eq 'curated') {
@@ -190,7 +196,20 @@ function Test-AppManifest($M, [switch]$AllowImported) {
     if ((Get-Prop $s 'user' '') -and [string](Get-Prop $s 'user' '') -notmatch '^(\d{1,6}(:\d{1,6})?|[a-z_][a-z0-9_-]{0,31}(:[a-z_][a-z0-9_-]{0,31})?)$') { & $add "${where}: user must be uid[:gid] or a user name" }
     $needs = @()
     if (Get-Prop $s 'dockerSocket' $false) { $needs += 'docker-socket' }
-    if ([string](Get-Prop $s 'networkMode' '') -eq 'host') { $needs += 'host-network' } elseif (Get-Prop $s 'networkMode' '') { & $add "${where}: networkMode may only be host" }
+    $nmode = [string](Get-Prop $s 'networkMode' '')
+    if ($nmode -eq 'host') { $needs += 'host-network' }
+    elseif ($nmode -match '^service:([a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?)$') {
+      # The service runs inside another service's network namespace (a VPN gateway): it has no ports or networks of
+      # its own, and everything it sends leaves through that gateway.
+      $gw = $Matches[1]
+      if ($serviceNames -notcontains $gw -or $gw -eq $sp.Name) { & $add "${where}: networkMode service:$gw must name another service of this app" }
+      elseif ([string](Get-Prop $services.PSObject.Properties[$gw].Value 'networkMode' '')) { & $add "${where}: the gateway '$gw' cannot itself share another network" }
+      if (@(Get-Prop $s 'ports' @()).Count) { & $add "${where}: a service sharing another service's network has no ports of its own (declare them on '$gw')" }
+      if ($sp.Name -eq [string](Get-Prop (Get-Prop $M 'web' $null) 'service' '')) { & $add "${where}: the web service cannot share another service's network (make the gateway the web service)" }
+    }
+    elseif ($nmode) { & $add "${where}: networkMode may only be host or service:<name>" }
+    foreach ($cap in @(Get-Prop $s 'capAdd' @())) { if ([string]$cap -notin $script:AllowedCaps) { & $add "${where}: capability '$cap' is not allowed (only $($script:AllowedCaps -join ', '))" } }
+    if (@(Get-Prop $s 'capAdd' @()).Count) { $needs += 'net-admin' }
     if (@(Get-Prop $s 'devices' @()).Count) { $needs += 'device'; foreach ($dv in @(Get-Prop $s 'devices' @())) { if ([string]$dv -notmatch '^/dev/[A-Za-z0-9/_-]+$') { & $add "${where}: device '$dv' is invalid" } } }
     $g = Get-Prop $s 'gpus' $false
     if ($g -is [string] -and -not @($inputs | Where-Object { $_.id -eq $g -and $_.type -eq 'boolean' }).Count) { & $add "${where}: gpus must be true or name a boolean input" }
@@ -210,7 +229,9 @@ function Test-AppManifest($M, [switch]$AllowImported) {
     if ($hh) { if ([string](Get-Prop $hh 'path' '') -notmatch '^/[A-Za-z0-9/_.-]*$') { & $add 'postInstall http.path must be a path' }; & $checkTemplates 'postInstall' ([string](Get-Prop $hh 'body' '')) @() }
     elseif (-not @(Get-Prop $h 'command' @()).Count) { & $add 'postInstall needs a command or http' }
   }
-  foreach ($p in $declared) { if ($p -notin 'docker-socket', 'host-network', 'device', 'gpu', 'privileged') { & $add "unknown privilege '$p'" } }
+  foreach ($p in $declared) { if ($p -notin 'docker-socket', 'host-network', 'device', 'gpu', 'privileged', 'net-admin') { & $add "unknown privilege '$p'" } }
+  $sec = [string](Get-Prop $M 'section' '')
+  if ($sec -and $script:Sections -notcontains $sec) { & $add "section must be one of $($script:Sections -join ', ')" }
   $web = Get-Prop $M 'web' $null
   # A headless app (e.g. a notifier) has no web interface: no primary port, no local port, never published.
   $headless = [bool](Get-Prop $web 'headless' $false)
@@ -629,7 +650,10 @@ function New-AppComposeText {
     $g = Get-Prop $s 'gpus' $false
     if (($g -is [bool] -and $g) -or ($g -is [string] -and [string]$Resolved.Values["input:$g"] -eq 'true')) { $L.Add('    gpus: all') }
     if (Get-Prop $s 'privileged' $false) { $L.Add('    privileged: true') }
+    $caps = @(Get-Prop $s 'capAdd' @())
+    if ($caps.Count) { $L.Add('    cap_add: [' + ($caps -join ', ') + ']') }
     if ([string](Get-Prop $s 'networkMode' '') -eq 'host') { $L.Add('    network_mode: host') }
+    elseif ([string](Get-Prop $s 'networkMode' '') -match '^service:') { $L.Add("    network_mode: '$([string]$s.networkMode)'") }
     else {
       $primaryPorts = @(Get-Prop $s 'ports' @() | Where-Object { Get-Prop $_ 'primary' $false })
       $pubs = @($published | Where-Object { $_.service -eq $sp.Name })
@@ -766,6 +790,7 @@ function New-AppStackManifest {
       $s = $sp.Value; $decl = Get-ServiceDeclaredLifecycle $s
       $nets = @()
       if ([string](Get-Prop $s 'networkMode' '') -eq 'host') { $nets = @('host') }
+      elseif ([string](Get-Prop $s 'networkMode' '') -match '^service:(.+)$') { $nets = @("shares $($Matches[1])") }
       else {
         if (($sp.Name -eq $webName -and $webProxy) -or [bool](Get-Prop $s 'proxy' $false)) { $nets += $ProxyNetwork }
         if ($multi -or -not $webProxy) { $nets += $internal }

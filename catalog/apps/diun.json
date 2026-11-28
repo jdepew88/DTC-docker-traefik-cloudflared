@@ -4,6 +4,7 @@
   "id": "diun",
   "name": "Diun",
   "category": "updates",
+  "section": "infrastructure",
   "group": "A",
   "description": "Docker Image Update Notifier: headless, notification-only checks for newer image versions (ntfy, mail, Discord, webhooks, ...).",
   "maintainer": "CrazyMax",
