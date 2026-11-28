@@ -143,6 +143,7 @@ $ManagedFiles = @(
   'lib\AppOnboarding.psm1',
   'lib\AppInitialization.psm1',
   'webui\onboarding.js',
+  'webui\repositories.js',
   'lib\Repositories.psm1',
   'catalog\apps\apache-guacamole.json',
   'catalog\apps\actual-budget.json',

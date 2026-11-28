@@ -172,7 +172,10 @@ DTC agent client (Claude Code). Commands:
   resolve -Query <name|image|link>         classify and match the catalog, installed apps, containers, drafts (no download)
   catalog | apps | applications | containers | services | drafts
   claims -Hostname <host>                  who already serves a host name
-  import -Url <link>                       Docker Hub / GitHub / ghcr / quay / lscr / Unraid XML / awesome-selfhosted
+  import -Url <link>                       LinuxServer.io / Docker Hub / GitHub / ghcr / quay / lscr / Unraid XML / awesome-selfhosted
+  repositories                             external repository sources, their capabilities and the LinuxServer.io cache state
+  linuxserver [-Query <text>]              search the cached LinuxServer.io index (no download, no install)
+  linuxserver-preview -Query <name|link>   what importing a LinuxServer.io image would contain (warnings, settings)
   import -ComposeFile <f> [-OverrideFile <f>...] -SourceUrl <https project link> [-Name <n>]
   import -UnraidFile <f> [-SourceUrl <link>]
   catalog-draft -App <id>                  a curated catalog entry as a draft
@@ -202,6 +205,9 @@ DTC agent client (Claude Code). Commands:
   'drafts' { Write-Json (Invoke-DtcOk GET '/api/agent/drafts') }
   'claims' { Need '-Hostname' $Hostname; Write-Json (Invoke-DtcOk GET "/api/agent/claims?hostname=$(Get-Q $Hostname)") }
   'resolve' { Need '-Query' $Query; Write-Json (Invoke-DtcOk GET "/api/agent/resolve?q=$(Get-Q $Query)") }
+  'repositories' { Write-Json (Invoke-DtcOk GET '/api/agent/repositories') }
+  'linuxserver' { Write-Json (Invoke-DtcOk GET "/api/agent/repositories/linuxserver?q=$(Get-Q ([string]$Query))") }
+  'linuxserver-preview' { Need '-Query' $Query; Write-Json (Invoke-DtcOk GET "/api/agent/repositories/linuxserver/preview?name=$(Get-Q $Query)") }
   'import' {
     $b = [ordered]@{}
     if ($ComposeFile) {

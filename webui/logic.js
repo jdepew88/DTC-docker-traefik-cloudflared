@@ -9,7 +9,7 @@
   // --- Detail levels -------------------------------------------------------------------------------------------
   // Presentation only: a level decides what is shown, never what is allowed, validated or sent to the server.
   const LEVELS = ['beginner', 'intermediate', 'advanced', 'expert'];
-  const LEVEL_TITLES = { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced', expert: 'Expert' };
+  const LEVEL_TITLES = { beginner: 'Express', intermediate: 'Standard', advanced: 'Advanced', expert: 'Expert' };
   const DEFAULT_LEVEL = 'intermediate';
 
   function normalizeLevel(value) { return LEVELS.includes(value) ? value : DEFAULT_LEVEL; }

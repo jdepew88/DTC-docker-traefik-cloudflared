@@ -186,6 +186,7 @@ $StaticFiles = @{
   '/routing.js' = @('routing.js', 'text/javascript; charset=utf-8')
   '/deployments.js' = @('deployments.js', 'text/javascript; charset=utf-8')
   '/agent.js' = @('agent.js', 'text/javascript; charset=utf-8')
+  '/repositories.js' = @('repositories.js', 'text/javascript; charset=utf-8')
   '/learn.json' = @('learn.json', 'application/json; charset=utf-8')
   '/app.css'    = @('app.css', 'text/css; charset=utf-8')
   '/icon.svg'   = @('icon.svg', 'image/svg+xml')
@@ -1609,7 +1610,7 @@ function Get-CatalogView($M) {
     headless = [bool](Get-Prop2 (& $field 'web' $null) 'headless' $false); postInstall = @(@(& $field 'postInstall' @()) | ForEach-Object { [string](Get-Prop2 $_ 'label' '') })
     components = @(if ($M.PSObject.Properties['services'] -and $M.services) { @($M.services.PSObject.Properties | ForEach-Object { Get-ServiceComponent $M $_.Name } | Select-Object -Unique) })
     manualSetup = @(& $field 'manualSetup' @()); verification = (& $field 'testStatus' $null); website = [string](& $field 'website' '')
-    class = (Get-VerificationClass $M); section = [string](& $field 'section' ''); identifiedBy = @(& $field 'identifiedBy' @())
+    class = (Get-VerificationClass $M); section = [string](& $field 'section' ''); identifiedBy = @(& $field 'identifiedBy' @()); download = (& $field 'download' $null)
     optionalPorts = @(if ($M.PSObject.Properties['services'] -and $M.services) { foreach ($sp in $M.services.PSObject.Properties) { foreach ($p in @(Get-Prop2 $sp.Value 'ports' @())) { $pub = Get-Prop2 $p 'publish' $null; if ($pub) {
               [ordered]@{ service = $sp.Name; container = [int]$p.container; protocol = [string]$p.protocol; label = [string](Get-Prop2 $p 'label' ''); hostPort = [int](Get-Prop2 $pub 'hostPort' 0); address = [string](Get-Prop2 $pub 'address' ''); when = [string](Get-Prop2 $pub 'when' '') } } } } })
   }

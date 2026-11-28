@@ -30,9 +30,18 @@ already runs. Discovery never changes anything (`resolve`, `catalog`, `apps`, `a
 | `ask-which-one` | List the candidates (id, name, description) and ask. |
 | `find-official-source` | Research the upstream project; propose one link with why it is official; ask. |
 | `import` | A supported link or image: import it (after the checks below). |
+| `import-linuxserver` | Not in the catalog, but LinuxServer.io publishes it (`linuxserver` in the result): confirm, then `import -Url <docsUrl>`. |
 | `ask-for-supported-source` | Explain the `guidance`; ask for a GitHub repository, image or Compose file. |
 
 ## Links
+
+**LinuxServer.io** is a first-class repository: documentation pages (`docs.linuxserver.io/images/docker-<name>/`),
+`github.com/linuxserver/docker-<name>`, `hub.docker.com/r/linuxserver/<name>` and `lscr.io/linuxserver/<name>[:tag]`
+(or `ghcr.io/linuxserver/...`) all resolve to the same image. DTC reads LinuxServer.io's documented API (never the
+web page), so a docs link is fine to pass to `import`. `linuxserver -Query <text>` searches its cached index and
+`linuxserver-preview -Query <name>` shows the warnings (privileged, host network, devices, capabilities) before any
+import. If `resolve` or the import reports a DTC catalog match (`catalog`, `CatalogMatch`), recommend the DTC
+recipe instead and import the LinuxServer.io image only if the user still wants it.
 
 Supported by DTC's importer (fetched by the manager through an allow-list, https only, no private addresses):
 Docker Hub (`hub.docker.com/r/<ns>/<repo>`, `/_/<name>`), GitHub (repository, `/tree/<ref>/<dir>`,
@@ -72,6 +81,16 @@ planning; import only the link they confirm.
 `catalog-draft -App mealie` -> `plan -Draft <id> -Access public -Hostname recipes.example.com -Auth <choice>`.
 `status` must show `recipes.example.com` inside a connected Cloudflare domain. Public exposure needs the user's
 separate confirmation in the browser.
+
+**"Use DTC to install SABnzbd from LinuxServer.io."** `resolve -Query sabnzbd`: the catalog has `sabnzbd`
+(built on the LinuxServer.io image). Say so and use `catalog-draft -App sabnzbd` unless the user insists on a raw
+LinuxServer.io import. Either way: `plan ... -Access local` (download clients stay local by default), show the
+summary, `request-approval`, and let the user approve on the Claude Code page.
+
+**"Use DTC to install this application: https://docs.linuxserver.io/images/docker-sabnzbd/"** `resolve -Query <link>` ->
+`supported-link` with the LinuxServer.io image and the catalog match; same as above. For an image the catalog does
+not have (e.g. `docker-calibre-web`), `linuxserver-preview -Query calibre-web`, report its warnings and open
+settings, then `import -Url <link>` and continue with the draft.
 
 **"Install https://github.com/example/project."** `resolve -Query <link>` -> `supported-link` (or catalog `source`
 match: prefer the catalog). `import -Url <link>`; if the draft says `build:` only or has no deployable service,

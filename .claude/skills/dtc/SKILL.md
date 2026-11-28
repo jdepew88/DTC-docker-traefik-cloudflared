@@ -1,6 +1,6 @@
 ---
 name: dtc
-description: Install, route, protect and publish self-hosted applications through the local DTC (Docker + Traefik + Cloudflare Tunnel) Deployment Manager. Use when the user asks to install, deploy or self-host an application by name or link (GitHub repository, Docker Hub page, image reference, Compose file), to put an existing container behind Traefik, authentik or a Cloudflare hostname, to check what runs on their DTC deployment, or invokes /dtc.
+description: Install, route, protect and publish self-hosted applications through the local DTC (Docker + Traefik + Cloudflare Tunnel) Deployment Manager. Use when the user asks to install, deploy or self-host an application by name or link (LinuxServer.io page, GitHub repository, Docker Hub page, image reference, Compose file), to put an existing container behind Traefik, authentik or a Cloudflare hostname, to check what runs on their DTC deployment, or invokes /dtc.
 ---
 
 # DTC application installer
