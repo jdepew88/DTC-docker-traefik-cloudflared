@@ -80,6 +80,7 @@
   function addSection(data) {
     return h('section', { class: 'card', 'aria-labelledby': 'apps-add' }, h('h2', { id: 'apps-add' }, 'Add application'),
       h('p', { class: 'muted' }, 'Every source ends in the same review: services, storage, networks, ports, risks, the route, sign-in and publication.'),
+      h('p', null, h('a', { class: 'btn primary', href: '#add', 'data-entry': 'add' }, icon('plus'), 'Add application'), ' ', h('span', { class: 'small muted' }, 'Discover a running container, install a new application or connect a service outside Docker.')),
       h('div', { class: 'entry-cards', role: 'list' }, arr(data.entryPoints).map((e) => h('a', { class: 'entry-card', role: 'listitem', href: e.href, 'data-entry': e.id },
         h('span', { class: 'xp-icon' }, icon(e.id === 'catalog' ? 'download' : e.id === 'discover' ? 'box' : 'plus')), h('span', null, h('strong', null, e.label))))));
   }
@@ -96,6 +97,7 @@
     if (a.mode === 'integrated') actions.push(h('button', { type: 'button', class: 'btn', 'data-action': 'remove', onclick: (e) => withBusy(e.currentTarget, () => showRemove(a, out, reload)) }, 'Remove integration…'));
     if (a.mode === 'observed') actions.push(h('button', { type: 'button', class: 'btn', 'data-action': 'forget', onclick: (e) => withBusy(e.currentTarget, async () => { await api('POST', '/api/applications/forget', { instanceId: a.instanceId }); toast('No longer observed.'); reload(); }) }, 'Stop observing'));
     if (a.mode === 'managed') actions.push(h('a', { class: 'btn', href: '#apps' }, 'Installed apps'));
+    if (a.initialization && a.initialization.container && window.TPMOnboarding) actions.push(h('button', { type: 'button', class: 'btn', 'data-action': 'init', onclick: () => window.TPMOnboarding.initPanel(out, a.initialization.container, null) }, 'First-run setup…'));
     return h('article', { class: 'card disc-card', 'aria-label': a.name, 'data-instance': a.instanceId },
       h('div', { class: 'card-head' }, h('h3', null, a.name), modeChip(a.mode), h('span', { class: 'grow' }), a.found === false ? plainChip('container missing', 'err') : null),
       h('p', { class: 'small' }, 'Managed by ', h('strong', null, authorityText(a.authority)), U.gateSpan('advanced', h('span', { class: 'muted' }, ` · ${arr(a.authority && a.authority.evidence).join('; ')}`))),

@@ -407,6 +407,10 @@ function ConvertTo-ServiceDefinition($InputObject) {
   # written by earlier versions are unchanged.
   $displayName = ([string](Get-ServiceProperty $InputObject 'displayName' '')).Trim()
   if ($displayName) { $definition.Insert(1, 'displayName', $displayName) }
+  # Optional base path on the backend (https://app.example.com/x -> http://backend:port/<backendPath>/x), applied by
+  # an addPrefix middleware. Only stored when set, so registries without it are unchanged.
+  $backendPath = ([string](Get-ServiceProperty $InputObject 'backendPath' '')).Trim()
+  if ($backendPath) { $definition['backendPath'] = $backendPath }
   # Optional sign-in in front of the application (identity provider ForwardAuth). Only stored when set, like
   # displayName, so registries without it are unchanged. The endpoint is the provider's internal address on the
   # shared network (Docker DNS name and container port), never an IP address.
@@ -561,6 +565,9 @@ function Test-ServiceDefinition {
     }
   }
 
+  if ($s.PSObject.Properties['backendPath'] -and ($s.backendPath -notmatch '^/[A-Za-z0-9._~-]+(/[A-Za-z0-9._~-]+)*$' -or $s.backendPath -match '(^|/)\.{1,2}(/|$)')) {
+    & $err 'backendPath' 'Backend path must start with / and contain only letters, digits and . _ ~ - separated by / (e.g. /guacamole), without a trailing slash.'
+  }
   if ($s.pathPrefix) {
     if ($s.pathPrefix -notmatch $script:PathPrefixPattern -or $s.pathPrefix -eq '/') { & $err 'pathPrefix' "Path prefix must start with / and contain only letters, digits and . _ ~ / - (e.g. /api)." }
   } elseif ($s.stripPrefix) { & $err 'stripPrefix' 'Strip prefix needs a path prefix.' }
@@ -681,6 +688,9 @@ function ConvertTo-TraefikRouteYaml($Service) {
   # Sign-in runs first: an unauthenticated request never reaches the application or its other middlewares.
   if ($auth) { $middlewares = @("$id-authentik") + $middlewares }
   if ($s.stripPrefix) { $middlewares = @("$id-strip") + $middlewares }
+  $prefix = $(if ($s.PSObject.Properties['backendPath']) { [string]$s.backendPath } else { '' })
+  # The backend's base path is added last, after sign-in and after a public path prefix was stripped.
+  if ($prefix) { $middlewares = @($middlewares) + @("$id-prefix") }
   $lines = New-Object System.Collections.Generic.List[string]
   $lines.Add("# Generated from config/services.json (service '$($s.name)'). Do not edit by hand:")
   $lines.Add('# changes here are overwritten. Use services.ps1 or the web UI instead.')
@@ -706,7 +716,7 @@ function ConvertTo-TraefikRouteYaml($Service) {
     if ($outpostMiddlewares.Count -gt 0) { $lines.Add('      middlewares: [' + ($outpostMiddlewares -join ', ') + ']') }
     $lines.Add("      service: $id-outpost")
   }
-  if ($s.stripPrefix -or $auth) { $lines.Add('  middlewares:') }
+  if ($s.stripPrefix -or $auth -or $prefix) { $lines.Add('  middlewares:') }
   if ($auth) {
     $lines.Add("    ${id}-authentik:")
     $lines.Add('      forwardAuth:')
@@ -721,6 +731,11 @@ function ConvertTo-TraefikRouteYaml($Service) {
     $lines.Add("    ${id}-strip:")
     $lines.Add('      stripPrefix:')
     $lines.Add("        prefixes: ['$($s.pathPrefix)']")
+  }
+  if ($prefix) {
+    $lines.Add("    ${id}-prefix:")
+    $lines.Add('      addPrefix:')
+    $lines.Add("        prefix: '$prefix'")
   }
   $lines.Add('  services:')
   $lines.Add("    ${id}:")

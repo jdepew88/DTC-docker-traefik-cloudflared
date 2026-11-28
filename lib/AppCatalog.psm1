@@ -94,6 +94,14 @@ function Test-AppManifest($M, [switch]$AllowImported) {
   $auth = Get-Prop $M 'authentication' $null
   $fits = $(if ($sourceType -eq 'curated') { $script:ForwardAuthFit } else { $script:ForwardAuthFitImported })
   if ($auth -and $fits -notcontains [string](Get-Prop $auth 'forwardAuth' '')) { & $add "authentication.forwardAuth must be one of $($fits -join ', ')" }
+  # First-run initialization (lib\AppInitialization.psm1): a manifest may only NAME a recipe built into DTC. Anything
+  # else (commands, scripts, URLs to run) is refused, so an imported manifest can never bring executable steps.
+  $init = Get-Prop $M 'initialization' $null
+  if ($null -ne $init) {
+    $keys = @(if ($init -is [System.Collections.IDictionary]) { @($init.Keys) } else { @($init.PSObject.Properties | ForEach-Object { $_.Name }) })
+    if (@($keys | Where-Object { $_ -ne 'recipe' }).Count) { & $add 'initialization may only name a built-in recipe ({ "recipe": "<id>" }); commands and scripts are not accepted' }
+    if ([string](Get-Prop $init 'recipe' '') -notmatch '^[a-z0-9][a-z0-9-]{1,39}$') { & $add 'initialization.recipe must be a recipe id (lowercase letters, digits, dashes)' }
+  }
   foreach ($l in @(Get-Prop $M 'limitations' @())) { if (-not ([string]$l).Trim()) { & $add 'limitations must be non-empty sentences' } }
   foreach ($l in @(Get-Prop $M 'manualSetup' @())) { if (-not ([string]$l).Trim()) { & $add 'manualSetup must be non-empty sentences' } }
   $ver = Get-Prop $M 'testStatus' $null
