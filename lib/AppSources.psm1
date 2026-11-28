@@ -341,7 +341,7 @@ function ConvertFrom-ComposeModel {
     $vols = @()
     foreach ($v in @(Get-AsProp $cs 'volumes' @())) {
       $type = [string](Get-AsProp $v 'type' 'volume'); $src = [string](Get-AsProp $v 'source' ''); $tgt = [string](Get-AsProp $v 'target' '')
-      if ($tgt -notmatch '^/[A-Za-z0-9._/-]*$') { & $unres "services.$n.volumes" "The container path '$tgt' is not supported."; continue }
+      if ($tgt -notmatch '^/[A-Za-z0-9._/-]*$' -or $tgt -match '(^|/)\.\.(/|$)') { & $unres "services.$n.volumes" "The container path '$tgt' is not supported."; continue }
       $ro = [bool](Get-AsProp $v 'read_only' $false)
       if ($type -eq 'tmpfs') { $vols += [ordered]@{ name = (ConvertTo-AppId ("tmp-" + ($tgt -replace '[^a-z0-9]+', '-'))); kind = 'tmpfs'; target = $tgt }; continue }
       if ($type -eq 'bind' -and $src -match '^/var/run/docker\.sock$|^/run/docker\.sock$|docker\.sock$') { $s.dockerSocket = $true; if ($ro) { $s.dockerSocketReadOnly = $true }; & $addPriv 'docker-socket' "Service '$n' mounts the Docker socket ($(if ($ro) { 'read-only' } else { 'read-write' }))."; continue }

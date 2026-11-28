@@ -352,7 +352,7 @@ function ConvertTo-LinuxServerComposeModel($Image, [string]$Tag = 'latest') {
   $vols = @()
   foreach ($v in @(Get-RpProp $cfg 'volumes' @())) {
     $path = [string]$v.path
-    if ($path -notmatch '^/[A-Za-z0-9._/-]*$') { $null = $optional.Add("Volume '$path' (unsupported path; left out)."); continue }
+    if ($path -notmatch '^/[A-Za-z0-9._/-]*$' -or $path -match '(^|/)\.\.(/|$)') { $null = $optional.Add("Volume '$path' (unsupported path; left out)."); continue }
     if ($path -match 'docker\.sock$') { if ($v.optional) { $null = $optional.Add("Optional Docker socket mount ${path}: $($v.desc) Not added: it would give the application control of Docker."); continue } }
     if ($v.optional -and $path -notmatch '^/(config|data|downloads|incomplete-downloads|watch|media|movies|tv|music|books|audiobooks|podcasts|photos|backups?|storage|content|files)(/|$)') { $null = $optional.Add("Optional volume ${path}: $($v.desc)"); continue }
     $src = $(if ($path -eq '/config') { "$name-config" } else { [string]$v.hostPath })

@@ -176,7 +176,7 @@ function Test-AppManifest($M, [switch]$AllowImported) {
     foreach ($v in @(Get-Prop $s 'volumes' @())) {
       $kind = [string](Get-Prop $v 'kind' 'volume')
       if ([string](Get-Prop $v 'name' '') -notmatch $script:IdPattern) { & $add "${where}: volume name '$($v.name)' is invalid" }
-      if ([string](Get-Prop $v 'target' '') -notmatch '^/[A-Za-z0-9._/-]*$') { & $add "${where}: volume target must be an absolute container path" }
+      if ([string](Get-Prop $v 'target' '') -notmatch '^/[A-Za-z0-9._/-]*$' -or [string](Get-Prop $v 'target' '') -match '(^|/)\.\.(/|$)') { & $add "${where}: volume target must be an absolute container path" }
       if ($kind -notin 'volume', 'folder', 'project', 'tmpfs') { & $add "${where}: volume kind must be volume, folder, project or tmpfs" }
       if ($kind -eq 'folder' -and $inputIds -notcontains [string](Get-Prop $v 'input' '')) { & $add "${where}: folder volume '$($v.name)' needs an input" }
       if ($kind -eq 'volume' -and (Get-Prop $v 'input' '') -and $inputIds -notcontains [string]$v.input) { & $add "${where}: volume '$($v.name)' names an unknown folder input" }

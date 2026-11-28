@@ -40,3 +40,5 @@ API key*
 # Launcher built locally by Setup-Launcher.cmd (lib\Launcher.psm1 New-LauncherExe)
 launcher/DTC.exe
 launcher/DTC.ico
+# Repository metadata caches (downloaded on demand, never distributed)
+cache/

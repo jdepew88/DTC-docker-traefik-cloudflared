@@ -126,6 +126,10 @@
     "memoryMB": 40,
     "diskMB": 40
   },
+  "download": {
+    "compressedMB": 16,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
   "testStatus": {
     "static": "passed",
     "live": "passed",
