@@ -169,7 +169,7 @@ function Test-AppFunction([string]$App, [string]$Project, [int]$Port, [string]$F
     'mediafusion' { $w = Wait-Http $Port '/health' { param($r) $r.Status -eq 200 } 600; return @($w.Ok, "/health: HTTP $($w.Response.Status) $($w.Response.Body)") }
     # Modular catalog (2026-11-28): each app's own health or API endpoint.
     'sabnzbd' { $w = Wait-Http $Port '/api?mode=version&output=json' { param($r) $r.Status -eq 200 -and $r.Body -match '"version"' } 240; return @($w.Ok, "API version: $($w.Response.Body)") }
-    'qbittorrent' { $w = Wait-Http $Port '/api/v2/app/version' { param($r) $r.Status -in 200, 403 } 240; return @($w.Ok, "Web API: HTTP $($w.Response.Status) (403 = sign-in required, the API answers)") }
+    'qbittorrent' { $w = Wait-Http $Port '/api/v2/app/version' { param($r) $r.Status -in 200, 401, 403 } 240; return @($w.Ok, "Web API: HTTP $($w.Response.Status) (401/403 = sign-in required: the API answers)") }
     { $_ -in 'prowlarr', 'radarr', 'sonarr' } { $w = Wait-Http $Port '/ping' { param($r) $r.Status -eq 200 -and $r.Body -match 'OK' } 300; return @($w.Ok, "/ping: $($w.Response.Body)") }
     'seerr' { $w = Wait-Http $Port '/api/v1/status' { param($r) $r.Status -eq 200 -and $r.Body -match '"version"' } 300; return @($w.Ok, "/api/v1/status: $($w.Response.Body)") }
     'navidrome' { $w = Wait-Http $Port '/ping' { param($r) $r.Status -eq 200 } 180; return @($w.Ok, "/ping: HTTP $($w.Response.Status)") }
