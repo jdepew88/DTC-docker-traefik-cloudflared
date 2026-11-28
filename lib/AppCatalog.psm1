@@ -13,7 +13,7 @@ $script:ImagePattern = '^[a-z0-9]+([._/-][a-z0-9]+)*(:[A-Za-z0-9_][A-Za-z0-9_.-]
 $script:EnvKeyPattern = '^[A-Z][A-Z0-9_]{0,63}$'
 $script:Platforms = @('windows-docker-desktop', 'linux-docker', 'unraid', 'podman')
 $script:Categories = @('monitoring', 'media', 'management', 'authentication', 'networking', 'tools', 'productivity', 'communication', 'photos', 'dashboard', 'updates',
-  'security', 'passwords', 'files', 'development', 'automation', 'games', 'surveillance')
+  'security', 'passwords', 'files', 'development', 'automation', 'games', 'surveillance', 'downloading', 'household')
 # What has been demonstrated for a manifest (shown in the catalog): static = manifest, Compose file set and route checks;
 # live = a real installation of exactly these images on a disposable deployment (tests\Test-CatalogInstall.ps1).
 $script:LiveStates = @('passed', 'partial', 'not-run', 'failed')

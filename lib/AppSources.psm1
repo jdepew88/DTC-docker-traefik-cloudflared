@@ -449,7 +449,7 @@ function ConvertFrom-ComposeModel {
     if (-not $s.Contains('role')) {
       if ($k -match 'worker|celery|queue|cron|scheduler|jobs?$') { $s.role = 'worker' } elseif ($k -ne $web) { $s.role = 'support' }
     }
-    $s.resources = [ordered]@{ memoryMB = $script:RoleMemory[[string]$s.role]; diskMB = 512 }
+    $s.resources = [ordered]@{ memoryMB = $script:RoleMemory[[string](Get-AsProp $s 'role' 'support')]; diskMB = 512 }
     if ((Get-AsProp $s 'role' '') -in 'database', 'cache' -and @(Get-AsProp $s 'volumes' @()).Count) { $s.stateful = $true }
     $nonWebPorts = @($s.ports | Where-Object { -not $_.Contains('primary') })
     if ($nonWebPorts.Count -and ($k -ne $web -or $nonWebPorts.Count)) {

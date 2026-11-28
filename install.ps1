@@ -143,6 +143,7 @@ $ManagedFiles = @(
   'lib\AppOnboarding.psm1',
   'lib\AppInitialization.psm1',
   'webui\onboarding.js',
+  'lib\Repositories.psm1',
   'catalog\apps\apache-guacamole.json',
   'launcher\DTC-Tray.ps1',
   'launcher\DtcLauncher.cs',

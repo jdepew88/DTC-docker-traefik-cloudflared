@@ -81,6 +81,7 @@ Import-Module (Join-Path $here 'lib\Authentik.psm1') -Force
 Import-Module (Join-Path $here 'lib\IdentityProvider.psm1') -Force
 Import-Module (Join-Path $here 'lib\SafeFetch.psm1') -Force
 Import-Module (Join-Path $here 'lib\AppSources.psm1') -Force
+Import-Module (Join-Path $here 'lib\Repositories.psm1') -Force
 Import-Module (Join-Path $here 'lib\HostPlatform.psm1') -Force
 Import-Module (Join-Path $here 'lib\ProvisionPolicy.psm1') -Force
 Import-Module (Join-Path $here 'lib\IdentityContract.psm1') -Force
@@ -4642,6 +4643,7 @@ function Invoke-ProvisionImport($Body) {
   $r = $null
   try {
     if ($texts.Count) { $r = Import-AppSourceText -Format ([string](Get-Field $Body 'format' 'auto')) -Texts $texts -SourceUrl ([string](Get-Field $Body 'sourceUrl' '')) -Name ([string](Get-Field $Body 'name' '')) -CatalogApps $catalog }
+    elseif (Resolve-LinuxServerReference $url) { $r = Import-LinuxServerSource -Settings (Get-Settings) -Text $url -CatalogApps $catalog }
     else { $r = Import-AppSource -Text $url -CatalogApps $catalog }
   } catch { Stop-Request 422 $_.Exception.Message }
   # Importing the same link or text again returns the existing draft instead of a duplicate.
