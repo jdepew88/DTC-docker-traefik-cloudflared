@@ -175,7 +175,8 @@ function Get-BackendTransportDiagnostic([string]$Protocol, [bool]$SkipVerify, [s
 # Pure: who already routes $Hostname (+ $PathPrefix) among the DTC services, and whether it is the same application.
 # $App: { containers: names; project; publishedPorts: host ports this application publishes on Windows; name }.
 # Same application evidence: the route targets one of its containers; or a Windows-host target on a port the
-# application publishes; or the route description names one of its containers. Returns
+# application publishes (a description is never evidence). A route owned by another instance is never the same
+# application. Returns
 # { kind: none | same-app | duplicates | conflict; routes; sameApp; others; reason }.
 function Find-HostnameOwnership([object[]]$Services, [string]$Hostname, [string]$PathPrefix = '', $App) {
   $h = ([string]$Hostname).ToLowerInvariant()
@@ -187,17 +188,21 @@ function Find-HostnameOwnership([object[]]$Services, [string]$Hostname, [string]
     $t = Get-ImProp $s 'target' $null; $type = [string](Get-ImProp $t 'type' ''); $th = [string](Get-ImProp $t 'host' ''); $tp = [int](Get-ImProp $t 'port' 0)
     if ($type -eq 'docker' -and $names -contains $th) { return "routes to its container $th" }
     if ($type -eq 'host' -and $ports -contains $tp) { return "routes to Windows port $tp, which $(if ($names.Count) { $names[0] } else { 'the application' }) publishes" }
-    $desc = [string](Get-ImProp $s 'description' '')
-    foreach ($n in $names) { if ($n -and $desc -match [regex]::Escape($n)) { return "its description names $n" } }
     return ''
   }
   $same = @(); $others = @()
-  foreach ($s in $owners) { $e = & $evidence $s; if ($e) { $same += [ordered]@{ name = [string]$s.name; evidence = $e; service = $s } } else { $others += [ordered]@{ name = [string]$s.name; service = $s } } }
+  $myOwner = [string](Get-ImProp $App 'ownerInstanceId' '')
+  foreach ($s in $owners) {
+    # A route another integration or app owns is never taken over, whatever it points at.
+    $o = Get-ImProp $s 'owner' $null
+    $ownedElsewhere = [bool]($o -and [string](Get-ImProp $o 'instanceId' '') -and [string](Get-ImProp $o 'instanceId' '') -ne $myOwner)
+    $e = $(if ($ownedElsewhere) { '' } else { & $evidence $s })
+    if ($e) { $same += [ordered]@{ name = [string]$s.name; evidence = $e; service = $s } } else { $others += [ordered]@{ name = [string]$s.name; service = $s } } }
   $kind = $(if (-not $owners.Count) { 'none' } elseif ($others.Count) { 'conflict' } elseif ($same.Count -gt 1) { 'duplicates' } else { 'same-app' })
   $reason = switch ($kind) {
     'none' { '' }
     'same-app' { "$h already belongs to this application: route '$($same[0].name)' $($same[0].evidence). Update that route instead of adding another." }
-    'duplicates' { "$h is routed by $($same.Count) DTC records that all point at this application ($(($same | ForEach-Object { $_.name }) -join ', ')). Choose the one to keep; the others are shown for removal in the preview." }
+    'duplicates' { "$h is routed by $($same.Count) DTC records that all point at this application ($(($same | ForEach-Object { $_.name }) -join ', ')). Choose the one to keep (and disable or remove the others on the Services page): two enabled routes cannot serve one hostname." }
     'conflict' { "$h is already routed by '$(($others | ForEach-Object { $_.name }) -join "', '")', which does not point at this application. Choose another subdomain, or change that route first." }
   }
   return [ordered]@{ kind = $kind; hostname = $h; routes = @($owners | ForEach-Object { [string]$_.name }); sameApp = $same; others = $others; reason = $reason }

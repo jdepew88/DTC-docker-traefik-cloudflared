@@ -565,9 +565,12 @@ function Build-ChangePlan($Body, $Owner = $null) {
       $new = $parsed.Service
       if ($parsed.Note) { $notes += $parsed.Note }
       if ($new.name -ne $previous.name) { Stop-Request 400 'A service cannot be renamed; remove it and add it again.' }
-      if (-not $parsed.HasAuth -and $previous.PSObject.Properties['auth']) { $new | Add-Member -NotePropertyName auth -NotePropertyValue $previous.auth -Force }
+      # Rollback (exact): the saved definition is restored as it was, without the current sign-in or owner.
+      $exact = [bool](Get-Field $Body 'exact' $false)
+      if (-not $exact -and -not $parsed.HasAuth -and $previous.PSObject.Properties['auth']) { $new | Add-Member -NotePropertyName auth -NotePropertyValue $previous.auth -Force }
+      if ($exact) { $po = Get-Field (Get-Field $Body 'service' $null) 'owner' $null; if ($po) { $new | Add-Member -NotePropertyName owner -NotePropertyValue $po -Force; $new = ConvertTo-ServiceDefinition $new } }
       # The owner of a route is kept on every edit (the browser cannot set or change it).
-      if ($previous.PSObject.Properties['owner']) { $new | Add-Member -NotePropertyName owner -NotePropertyValue $previous.owner -Force }
+      elseif ($previous.PSObject.Properties['owner']) { $new | Add-Member -NotePropertyName owner -NotePropertyValue $previous.owner -Force }
       # An unowned (legacy) route taken over by an integration of the same application gets that owner.
       elseif ($Owner) { $new | Add-Member -NotePropertyName owner -NotePropertyValue ([pscustomobject]$Owner) -Force; $new = ConvertTo-ServiceDefinition $new }
       $list = @($services | ForEach-Object { if ($_.name -eq $previous.name) { $new } else { $_ } })
@@ -3528,7 +3531,7 @@ function Get-ExternalProbe([string]$HostName, [int]$Port) {
 function ConvertTo-HealthContainerView($Fact, $Events) {
   $ev = Get-StopEvidence @($Events)
   return [ordered]@{ name = [string]$Fact.name; service = [string]$Fact.service; image = [string]$Fact.image; state = [string]$Fact.state
-    exitCode = $(if ([string]$Fact.state -in 'exited', 'dead') { [int]$Fact.exitCode } else { $null }); oomKilled = [bool](Get-Prop2 $Fact 'oomKilled' $false)
+    exitCode = $(if ([string]$Fact.state -in 'exited', 'dead') { [int]$Fact.exitCode } else { $null }); oomKilled = [bool](Get-ImProp $Fact 'oomKilled' $false)
     health = $(if ([bool]$Fact.hasHealthcheck) { $(if ([string]$Fact.health) { [string]$Fact.health } else { 'not run yet' }) } else { 'none' })
     restartPolicy = [string]$Fact.restartPolicy; restartCount = [int]$Fact.restartCount
     startedAt = $(if ([string]$Fact.startedAt -like '0001-*') { '' } else { [string]$Fact.startedAt }); finishedAt = $(if ([string]$Fact.finishedAt -like '0001-*') { '' } else { [string]$Fact.finishedAt })
@@ -5703,7 +5706,10 @@ function Build-IntegrationChange($Body, [string]$InstanceId = '', [string]$Integ
   # Who routes this hostname already: this application (update that route), several records of it (reconcile), or
   # something else (a real conflict). The application = the container's Compose project, with its published ports.
   $group = @($ctx.Containers | Where-Object { ($c.compose.project -and $_.compose.project -eq $c.compose.project) -or $_.name -eq $c.name })
-  $appFacts = [ordered]@{ containers = @($group | ForEach-Object { [string]$_.name }); publishedPorts = @($group | ForEach-Object { @($_.published) | ForEach-Object { [int]$_.hostPort } } | Where-Object { $_ }) }
+  # Published Windows ports: live bindings plus the configured ones (a stopped container has no live bindings).
+  $cfgPorts = @(); $ir = Invoke-Docker @(@('inspect', '--format', '{{json .HostConfig.PortBindings}}') + @($group | ForEach-Object { [string]$_.name }))
+  if ($ir.ExitCode -eq 0) { foreach ($l in @($ir.Output)) { try { $pb = "$l" | ConvertFrom-Json; if ($pb) { foreach ($pp in $pb.PSObject.Properties) { foreach ($b in @($pp.Value)) { if ($b -and [string](Get-Prop2 $b 'HostPort' '')) { $cfgPorts += [int]$b.HostPort } } } } } catch { } } }
+  $appFacts = [ordered]@{ ownerInstanceId = $instId; containers = @($group | ForEach-Object { [string]$_.name }); publishedPorts = @(@($group | ForEach-Object { @($_.published) | ForEach-Object { [int]$_.hostPort } }) + $cfgPorts | Where-Object { $_ } | Select-Object -Unique) }
   $ownership = Find-HostnameOwnership $ctx.Services $hostname '' $appFacts
   $updateRoute = [string](Get-Field $Body 'updateRoute' '')
   $prev = $null; $mode = 'add'; $ownDiag = @()
@@ -5711,7 +5717,7 @@ function Build-IntegrationChange($Body, [string]$InstanceId = '', [string]$Integ
     'same-app' { $prev = $ownership.sameApp[0].service; $mode = 'update' }
     'duplicates' {
       $pick = @($ownership.sameApp | Where-Object { $_.name -eq $updateRoute })
-      if ($pick.Count) { $prev = $pick[0].service; $mode = 'update'; $ownDiag += New-Diagnostic 'hostname.duplicates' 'warning' $hostname "Other DTC records also route $hostname to this application: $(@($ownership.sameApp | Where-Object { $_.name -ne $updateRoute } | ForEach-Object { $_.name }) -join ', '). They are left as they are; remove them on the Services page after checking." '' 'ownership' }
+      if ($pick.Count) { $prev = $pick[0].service; $mode = 'update'; $ownDiag += New-Diagnostic 'hostname.duplicates' 'warning' $hostname "Other DTC records also route $hostname to this application: $(@($ownership.sameApp | Where-Object { $_.name -ne $updateRoute } | ForEach-Object { $_.name }) -join ', '). They are left as they are: while they are enabled they still claim the hostname, so disable or remove them on the Services page first, then preview again." 'Disable or remove the other records first.' 'ownership' }
       else { $ownDiag += New-Diagnostic 'hostname.duplicates' 'error' $hostname $ownership.reason 'Choose the route to keep (updateRoute).' 'ownership' }
     }
     'conflict' { $ownDiag += New-Diagnostic 'hostname.conflict' 'error' $hostname $ownership.reason 'Choose another subdomain, or change that route first.' 'ownership' }
@@ -5723,8 +5729,11 @@ function Build-IntegrationChange($Body, [string]$InstanceId = '', [string]$Integ
     $svc = $prev | ConvertTo-Json -Depth 8 | ConvertFrom-Json
     $svc.target = [pscustomobject]@{ type = 'docker'; host = $c.name; port = $port; protocol = $protocol }
     if ($null -ne (Get-Field $Body 'publish' $null) -and -not [bool](Get-Field $Body 'keepPublication' $false)) { $svc.cloudflare.publish = $publish }
-    if (-not [bool](Get-Field $Body 'keepPublication' $false)) { $svc.cloudflare.access = $access }
-    if (-not [string]$svc.displayName -and [string](Get-Field $Body 'displayName' '')) { $svc.displayName = [string](Get-Field $Body 'displayName' '') }
+    # Access stays as it is on the existing route unless this request explicitly chose (access / auth): an update never
+    # silently removes the sign-in that protects a published route.
+    $accessChosen = ($null -ne (Get-Field $Body 'access' $null)) -or [bool]$authChoice
+    if (-not [bool](Get-Field $Body 'keepPublication' $false) -and $accessChosen) { $svc.cloudflare.access = $access }
+    if (-not [string](Get-Field $svc 'displayName' '') -and [string](Get-Field $Body 'displayName' '')) { $svc | Add-Member -NotePropertyName displayName -NotePropertyValue ([string](Get-Field $Body 'displayName' '')) -Force }
     $publish = [bool]$svc.cloudflare.publish
     $changeBody = [pscustomobject]@{ op = 'update'; name = $routeName; service = $svc; cloudflare = [pscustomobject]@{ automate = ($publish -and -not [bool](Get-Field $Body 'keepPublication' $false)) } }
   } else {
@@ -5788,7 +5797,9 @@ function Get-ComposeNetworkDeclared([string]$Container, [string]$Network) {
   if (-not $files) { return 'not-declared' }
   $any = $false
   foreach ($f in ($files -split ',')) {
-    $f = $f.Trim(); if (-not $f -or -not (Test-Path -LiteralPath $f)) { continue }
+    # The label can come from an image (docker run): only a local drive path to a YAML file is read, never a network share.
+    $f = $f.Trim(); if (-not $f -or $f -notmatch '^[A-Za-z]:\\[^\\/]' -or $f -match '\.\.' -or $f -notmatch '\.ya?ml$' -or -not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
+    if ((Get-Item -LiteralPath $f).Length -gt 1MB) { continue }
     $any = $true
     if ([IO.File]::ReadAllText($f) -match "(?m)(^\s*-\s*$([regex]::Escape($Network))\s*$)|(^\s+$([regex]::Escape($Network))\s*:)|(name:\s*['""]?$([regex]::Escape($Network))['""]?\s*$)") { return 'declared' }
   }
@@ -6138,7 +6149,8 @@ function Build-OnboardingPlan($Body, [string]$InstanceId = '', [string]$Integrat
     note = $(if ($attach) { 'Tested again after the network attachment, right before the route is written.' } elseif ($local.Backend -and $local.Backend.state -eq 'failed') { 'The backend did not pass the test from Traefik''s network; saving needs your explicit confirmation.' } else { 'Tested from Traefik''s own network (not from Windows).' })
     websocket = 'WebSocket connections pass through Traefik unchanged (after sign-in when a sign-in protects the route).' }
   $scoped = Get-PlanDiagnostics $local
-  $issueErrors = @(@($scoped.diagnostics) | Where-Object { $_.severity -eq 'error' -and $_.id -notin 'hostname.conflict' } | ForEach-Object { $_.message })
+  $ownershipReported = [bool](@($diagnostics | Where-Object { $_.id -in 'hostname.conflict', 'hostname.duplicates' -and $_.severity -eq 'error' }).Count)
+  $issueErrors = @(@($scoped.diagnostics) | Where-Object { $_.severity -eq 'error' -and -not ($_.id -eq 'hostname.conflict' -and $ownershipReported -and $_.message -match 'already routed by another DTC service') } | ForEach-Object { $_.message })
   $pubDiag = Get-PublicationDiagnostic $req.Public $(if ($req.WantsAuthentik) { 'authentik' } elseif ($req.Access) { 'cloudflare-access' } else { 'none' }) 'unknown' $req.Hostname
   $diagnostics = @(Merge-Diagnostics (@($diagnostics) + @($scoped.diagnostics | Where-Object { $_.id -ne 'publication.unauthenticated' }) + @($(if ($pubDiag) { $pubDiag })) + @(Get-BackendTransportDiagnostic ([string]$svc.target.protocol) ([bool]$svc.target.tlsSkipVerify) $req.Hostname)))
   if (-not $attach) { $blockers += $issueErrors } else { $blockers += @($issueErrors | Where-Object { $_ -notmatch 'not attached|does not resolve' }) }
@@ -6194,7 +6206,7 @@ function Invoke-OnboardingApply($Body) {
       if ($did.authentik -and ($p.Mode -ne 'update' -or $did.akCreated)) { foreach ($x in @(Undo-IdentityProtection $req.Route $did.akCreated)) { $done += "authentik: $x" } }
       if ($did.route -and $p.Mode -eq 'update' -and $p.Previous) {
         # Cloudflare is reconciled back only when this operation changed it (records it created are removed again).
-        $rp = Build-ChangePlan ([pscustomobject]@{ op = 'update'; name = $req.Route; service = ($p.Previous | ConvertTo-Json -Depth 8 | ConvertFrom-Json); cloudflare = [pscustomobject]@{ automate = [bool]$did.published; cleanup = $true } })
+        $rp = Build-ChangePlan ([pscustomobject]@{ op = 'update'; name = $req.Route; exact = $true; service = ($p.Previous | ConvertTo-Json -Depth 8 | ConvertFrom-Json); cloudflare = [pscustomobject]@{ automate = [bool]$did.published; cleanup = $true } })
         $rr = Invoke-ChangePlanSteps $rp @(); $done += "route $($req.Route): $(if ($rr.ok) { 'restored to its previous definition' } else { 'NOT restored' })"
       }
       elseif ($did.route -and @((Read-ServiceRegistry -Settings $settings).services | Where-Object { $_.name -eq $req.Route }).Count) {

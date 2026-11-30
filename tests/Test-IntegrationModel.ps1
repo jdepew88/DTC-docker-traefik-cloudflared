@@ -108,6 +108,12 @@ $o0 = Find-HostnameOwnership @($legacy) 'new.example.com' '' $app
 Test-Condition '11. a route to a Windows port the application publishes is the same application (update it)' ($o11.kind -eq 'same-app' -and $o11.sameApp[0].name -eq 'orchestra' -and $o11.reason -match 'Update that route') ($o11 | ConvertTo-Json -Depth 3 -Compress)
 Test-Condition '12. a route to something else is a genuine conflict' ($o12.kind -eq 'conflict' -and $o12.reason -match 'blog') $o12.kind
 Test-Condition '13. two records of the same application need a choice (duplicates); a new hostname has no owner' ($o13.kind -eq 'duplicates' -and @($o13.sameApp).Count -eq 2 -and $o0.kind -eq 'none') $o13.kind
+$owned = [pscustomobject]@{ name = 'orchestra'; hostnames = @('orchestra.example.com'); pathPrefix = ''; description = ''; owner = [pscustomobject]@{ kind = 'integration'; instanceId = 'x-aaaaaaaaaaaa' }; target = [pscustomobject]@{ type = 'docker'; host = 'orch-web-1'; port = 80 } }
+$descOnly = [pscustomobject]@{ name = 'grafana'; hostnames = @('grafana.example.com'); pathPrefix = ''; description = 'Dashboards for orch-web-1 metrics'; target = [pscustomobject]@{ type = 'docker'; host = 'grafana'; port = 3000 } }
+$oOwned = Find-HostnameOwnership @($owned) 'orchestra.example.com' '' ([ordered]@{ containers = @('orch-web-1'); publishedPorts = @(); ownerInstanceId = 'x-bbbbbbbbbbbb' })
+$oSelf = Find-HostnameOwnership @($owned) 'orchestra.example.com' '' ([ordered]@{ containers = @('orch-web-1'); publishedPorts = @(); ownerInstanceId = 'x-aaaaaaaaaaaa' })
+$oDesc = Find-HostnameOwnership @($descOnly) 'grafana.example.com' '' $app
+Test-Condition 'ownership (review): a route owned by another instance is a conflict; the same owner may update it; a description alone is never evidence' ($oOwned.kind -eq 'conflict' -and $oSelf.kind -eq 'same-app' -and $oDesc.kind -eq 'conflict') "$($oOwned.kind) $($oSelf.kind) $($oDesc.kind)"
 # 18. Network membership.
 $n1 = Get-NetworkMembershipView @('app_default', 'proxynet') 'declared' 'proxynet'
 $n2 = Get-NetworkMembershipView @('app_default', 'proxynet') 'not-declared' 'proxynet'
@@ -153,7 +159,7 @@ services:
   web:
     image: $img
     container_name: $fx-web-1
-    entrypoint: ['sh', '-c', 'mkdir -p /www && echo ok > /www/index.html && exec httpd -f -p 80 -h /www']
+    entrypoint: ['sh', '-c', 'while true; do printf "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n\r\nok" | nc -l -p 80 >/dev/null 2>&1; done']
     ports: ['127.0.0.1:${hostPort}:80']
     expose: ['80']
 "@)
@@ -161,7 +167,8 @@ services:
       if ($up.ExitCode -ne 0) { throw "compose up: $(@($up.Output) -join ' ')" }
       # Attached by hand, not declared in its Compose file (the Orchestra situation).
       $null = Invoke-Docker network connect $net "$fx-web-1"
-      $legacySvc = [ordered]@{ name = 'fixture'; displayName = 'fixture'; description = "Fixture (container $fx-web-1, Windows port $hostPort)"; enabled = $true; hostnames = @('fixture.example.com'); pathPrefix = ''; stripPrefix = $false
+      # No displayName, like most routes written before 1.5.0 (review finding: update mode must not need one).
+      $legacySvc = [ordered]@{ name = 'fixture'; description = "Fixture (container $fx-web-1, Windows port $hostPort)"; enabled = $true; hostnames = @('fixture.example.com'); pathPrefix = ''; stripPrefix = $false
         target = [ordered]@{ type = 'host'; host = 'host.docker.internal'; port = $hostPort; protocol = 'http'; tlsSkipVerify = $false }; middlewares = @('default-headers@file'); cloudflare = [ordered]@{ publish = $false; access = $false } }
       $writeSvc = { param($list) [IO.File]::WriteAllText((Join-Path $install 'config\services.json'), (([ordered]@{ version = 1; services = @($list) }) | ConvertTo-Json -Depth 6)) }
       & $writeSvc @($legacySvc)
@@ -190,6 +197,9 @@ services:
       & $writeSvc @($legacySvc, $otherSvc)
       $pc = Invoke-WebUi $ui POST '/api/onboarding/plan' (& $with $body 'subdomain' 'blog')
       Test-Condition '12. a hostname owned by an unrelated route is one blocker (not two mirrored errors), and nothing is applied' ($pc.Status -eq 200 -and -not $pc.Data.canApply -and @($pc.Data.blockers | Where-Object { $_ -match 'blog' }).Count -ge 1 -and @($pc.Data.diagnostics | Where-Object { $_.id -eq 'hostname.conflict' }).Count -le 1) (@($pc.Data.blockers) -join ' | ')
+      # Review finding: a service outside Docker connected onto a hostname another route owns is blocked (no silent takeover).
+      $cn = Invoke-WebUi $ui POST '/api/onboarding/plan' @{ source = 'connect'; name = 'Other Thing'; subdomain = 'fixture'; auth = 'none'; exposure = 'local'; location = 'windows'; target = @{ type = 'host'; host = 'host.docker.internal'; port = 9; protocol = 'http' } }
+      Test-Condition '12. connect (outside Docker) onto an owned hostname is blocked' ($cn.Status -eq 200 -and -not $cn.Data.canApply -and @($cn.Data.blockers | Where-Object { $_ -match 'already routed' }).Count) (@($cn.Data.blockers) -join ' | ')
       # 13. Duplicate legacy records of the same application.
       $dupSvc = [ordered]@{ name = 'fixture-old'; enabled = $false; hostnames = @('fixture.example.com'); pathPrefix = ''; target = [ordered]@{ type = 'docker'; host = "$fx-web-1"; port = 80; protocol = 'http' }; middlewares = @('default-headers@file'); cloudflare = [ordered]@{ publish = $false; access = $false } }
       & $writeSvc @($legacySvc, $dupSvc)
