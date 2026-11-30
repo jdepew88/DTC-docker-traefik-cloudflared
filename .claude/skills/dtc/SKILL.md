@@ -24,7 +24,8 @@ Run `dtc.ps1 help` for every command. Never print, copy or decrypt the token you
 
 ## Workflow
 
-1. **Status.** `dtc.ps1 status`. Exit 3: explain the one-time setup (integrations/claude-code/README.md: open the
+1. **Status.** `dtc.ps1 status` (and `dtc.ps1 health` when the user asks what runs: stopped applications are a normal
+   state, only the `core` layer says whether DTC itself is healthy). Exit 3: explain the one-time setup (integrations/claude-code/README.md: open the
    manager, page Claude Code, create a token; tick "apply" only if the user wants you to run approved plans) and stop.
    Note the token's scopes, Cloudflare domains, authentik readiness and `notAvailable`.
 2. **Discover.** Follow [references/application-discovery.md](references/application-discovery.md): `resolve` first
@@ -35,6 +36,10 @@ Run `dtc.ps1 help` for every command. Never print, copy or decrypt the token you
    (`set-web`); everything else that is open goes back to the user.
 4. **Plan.** `plan ...` with the user's choices (access, hostname, authentication). Resolve blockers; never
    acknowledge a security finding the user has not seen.
+   Prefer `-Subdomain app` (the manager adds its primary domain; `dtc.ps1 domain` shows it) over a full
+   `-Hostname`. If a plan says `mode: update` with `existingIntegration`, the hostname already belongs to the same
+   application: present it as an update of that route (backend change, reused DNS / tunnel / authentik), never as a new
+   application. `diagnostics` are already de-duplicated: report each once.
 5. **Present** the plan with the template in [references/deployment-workflow.md](references/deployment-workflow.md),
    built from `agent.summary` (the same summary the user sees in the browser), including the request code.
 6. **Approval.** Only if the user wants to proceed: `request-approval -Plan <planId> -Digest <digest>`, tell the user

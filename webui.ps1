@@ -6098,7 +6098,7 @@ function Build-OnboardingPlan($Body, [string]$InstanceId = '', [string]$Integrat
   $authView.compatibility = $compat
   if ($compat.forwardAuth -eq 'caution' -and $req.Auth -ne 'none') { $warnings += "Browser sign-in may block this application's own clients: $(@($compat.reasons | Select-Object -First 1) -join ' ') Nothing bypasses the sign-in automatically; API and streaming paths are protected too." }
   if ($req.WantsAuthentik -and $o.IdentityReady) {
-    try { $pv = Get-IdentityProtectionPreview $svc.name $req.Hostname $req.Display; $authView.actions = @($pv.actions); $reuses += @($pv.reuses | ForEach-Object { [ordered]@{ kind = 'authentik'; name = $_; detail = 'Already exists: reused, not recreated.' } }); foreach ($cr in @($pv.creates)) { $creates += [ordered]@{ kind = 'authentik'; name = $cr; detail = 'Owner-only access (the DTC owners group), through the embedded outpost; your Google sign-in session is reused.' } } }
+    try { $pv = Get-IdentityProtectionPreview $svc.name $req.Hostname $req.Display; $authView.actions = @($pv.actions); $reuses += @($pv.actions | Where-Object { [string](Get-ImProp $_ 'kind' '') -eq 'none' } | ForEach-Object { [ordered]@{ kind = 'authentik'; name = "$(Get-ImProp $_ 'object' '') $(Get-ImProp $_ 'name' '')"; detail = "$(Get-ImProp $_ 'summary' 'Already exists') (reused, not recreated)." } }); foreach ($cr in @($pv.creates)) { $creates += [ordered]@{ kind = 'authentik'; name = $cr; detail = 'Owner-only access (the DTC owners group), through the embedded outpost; your Google sign-in session is reused.' } } }
     catch { $blockers += "authentik preview failed: $($_.Exception.Message)" }
     $authView.notes += "Sign-in at $([string]$o.Identity.publicUrl) (the public authentik address); one authentik application per route, shared session."
   }
@@ -6193,7 +6193,8 @@ function Invoke-OnboardingApply($Body) {
     try {
       if ($did.authentik -and ($p.Mode -ne 'update' -or $did.akCreated)) { foreach ($x in @(Undo-IdentityProtection $req.Route $did.akCreated)) { $done += "authentik: $x" } }
       if ($did.route -and $p.Mode -eq 'update' -and $p.Previous) {
-        $rp = Build-ChangePlan ([pscustomobject]@{ op = 'update'; name = $req.Route; service = ($p.Previous | ConvertTo-Json -Depth 8 | ConvertFrom-Json); cloudflare = [pscustomobject]@{ automate = $false } })
+        # Cloudflare is reconciled back only when this operation changed it (records it created are removed again).
+        $rp = Build-ChangePlan ([pscustomobject]@{ op = 'update'; name = $req.Route; service = ($p.Previous | ConvertTo-Json -Depth 8 | ConvertFrom-Json); cloudflare = [pscustomobject]@{ automate = [bool]$did.published; cleanup = $true } })
         $rr = Invoke-ChangePlanSteps $rp @(); $done += "route $($req.Route): $(if ($rr.ok) { 'restored to its previous definition' } else { 'NOT restored' })"
       }
       elseif ($did.route -and @((Read-ServiceRegistry -Settings $settings).services | Where-Object { $_.name -eq $req.Route }).Count) {
@@ -6282,7 +6283,7 @@ function Invoke-OnboardingApply($Body) {
       if ($req.WantsAuthentik -and -not $req.Access -and @($cp.Cloudflare.Actions | Where-Object { $_.Step -eq 'access' -and $_.Kind -in 'create', 'update' }).Count) { & $undo 'The publication would have created a Cloudflare Access application although authentik protects the route.'; return (& $result $false 'Refused: the publication would have added a second login (Cloudflare Access). Rolled back.') }
       $cfWork = @($cp.Cloudflare.Actions | Where-Object { $_.Kind -ne 'none' }).Count -or $cp.Traefik.FileChanges -gt 0 -or $cp.Traefik.RegistryChanged
       $pr2 = $(if ($cfWork) { Invoke-ChangePlanSteps $cp $confirmed } else { [ordered]@{ ok = $true; steps = @(); note = 'Cloudflare already matches: DNS record and tunnel route reused.' } })
-      $did.published = [bool]$cfWork -and $p.Mode -ne 'update'
+      $did.published = [bool]$cfWork
       if (-not $pr2.ok) { & $stage 'publish' 'failed' (@($pr2.steps | Where-Object { $_.status -eq 'Failed' } | ForEach-Object { "$($_.name): $($_.message)" }) -join ' '); & $undo 'Cloudflare did not accept the publication.'; return (& $result $false 'Cloudflare did not accept the publication; the operation was rolled back.') }
       $reg = Read-ContractRegistry $settings
       foreach ($g in @(@(@($reg.instances) | Where-Object { $_.instanceId -eq $p.Owner.instanceId })[0].integrations)) { if ($g.route -eq $req.Route) { $g.publication = [ordered]@{ hostname = $req.Hostname; cloudflare = $true } } }

@@ -46,7 +46,8 @@ try {
   $t = Invoke-WebUi $ui POST '/api/agent-access/token' @{ label = 'Claude Code'; scopes = @('read', 'plan', 'apply'); days = 7; confirm = $true }
   $tok = Read-AgentClientToken $t.Data.clientFile
   $agent = { param($m, $p, $b) $j = $(if ($b) { ConvertTo-Json -InputObject $b -Depth 8 -Compress } else { $null }); $h = @{ Authorization = "Bearer $tok" }; if ($m -ne 'GET') { $h['Content-Type'] = 'application/json' }; (Invoke-RawHttp -Port $ui.Port -Method $m -Path $p -Headers $h -Body $j).Body | ConvertFrom-Json }
-  $d = & $agent POST '/api/agent/catalog-draft' @{ appId = 'mealie' }
+  # A catalog app without a documented default login (a default credential blocks public publication, as it should).
+  $d = & $agent POST '/api/agent/catalog-draft' @{ appId = 'echo' }
   $mk = { param($h, $proj) $p = & $agent POST '/api/agent/plan' @{ draftId = $d.draftId; access = 'public'; auth = 'native'; acknowledge = @('auth:native'); hostname = $h; project = $proj; anotherInstance = $true }; $r = & $agent POST '/api/agent/approval/request' @{ planId = $p.agent.planId; digest = $p.agent.digest }; $r }
   $r1 = & $mk 'recipes.example.test' "m1-$id"
   $r2 = & $mk 'food.example.test' "m2-$id"
