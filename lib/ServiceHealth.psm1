@@ -298,6 +298,19 @@ function ConvertFrom-PublicProbe([int]$Status, [string]$Location, [string]$Error
   return [ordered]@{ access = 'skipped'; app = 'ok'; message = "The public URL answered HTTP $Status." }
 }
 
+# Pure: the availability of one application through its request path, separating "the application is stopped" from
+# "something on the path is broken". { state: available | unavailable-stopped | unavailable-application | failed-path |
+# not-verified; text }.
+function Get-PathAvailability($Checks, [string]$Stopped = '') {
+  $first = Get-FirstFailure $Checks
+  if ($first -and $first.id -ne 'backend') { return [ordered]@{ state = 'failed-path'; text = "Unavailable: $($first.label) fails. $($first.message)" } }
+  if ($Stopped) { return [ordered]@{ state = 'unavailable-stopped'; text = "Unavailable because the application is $Stopped. The infrastructure in front of it was checked separately above; start the application for an end-to-end check." } }
+  if ($first) { return [ordered]@{ state = 'unavailable-application'; text = "Unavailable: the application itself has a problem. $($first.message)" } }
+  $http = @($Checks | Where-Object { $_.id -eq 'http' })
+  if ($http.Count -and $http[0].state -in 'ok', 'auth') { return [ordered]@{ state = 'available'; text = 'The application answers through Traefik.' } }
+  return [ordered]@{ state = 'not-verified'; text = 'Availability was not verified.' }
+}
+
 function Get-ServiceHealth {
   param([Parameter(Mandatory = $true)]$Settings, [Parameter(Mandatory = $true)]$Service, [switch]$Public)
   $checks = New-Object System.Collections.ArrayList
@@ -378,17 +391,26 @@ function Get-ServiceHealth {
 
   # Traefik -> backend: membership of the shared network (containers), what a LAN address means inside Docker, then one
   # real request from Traefik's own network namespace.
-  $backendIssue = $null; $backendNote = ''; $knownPorts = @()
+  # A stopped application is not a broken path: the backend is "stopped" (neutral), the HTTP request is not sent, and the
+  # application is reported unavailable because it is stopped. Only evidence of a crash (out of memory, an error exit
+  # code, a dead container) makes it a failure, and that failure is the application's, not the infrastructure's.
+  $backendIssue = $null; $backendNote = ''; $knownPorts = @(); $appStopped = ''
   if ($Service.target.type -eq 'docker') {
-    $i = Invoke-Docker inspect $Service.target.host --format '{{.State.Status}}|{{json .Config.ExposedPorts}}|{{json .NetworkSettings.Networks}}'
+    $i = Invoke-Docker inspect $Service.target.host --format '{{.State.Status}}|{{.State.ExitCode}}|{{.State.OOMKilled}}|{{json .Config.ExposedPorts}}|{{json .NetworkSettings.Networks}}'
     if ($i.ExitCode -ne 0) { $backendIssue = @('failed', "No container named $($Service.target.host).") }
     else {
-      $parts = (@($i.Output) -join '').Trim().Split([char[]]'|', 3)
-      $st = $parts[0]; $nets = $parts[2] | ConvertFrom-Json
-      $ep = $parts[1] | ConvertFrom-Json
+      $parts = (@($i.Output) -join '').Trim().Split([char[]]'|', 5)
+      $st = $parts[0]; $code = 0; [void][int]::TryParse($parts[1], [ref]$code); $oom = $parts[2] -eq 'true'
+      $nets = $parts[4] | ConvertFrom-Json
+      $ep = $parts[3] | ConvertFrom-Json
       if ($ep) { $knownPorts = @($ep.PSObject.Properties | Where-Object { $_.Name -match '^\d+/tcp$' } | ForEach-Object { [int]$_.Name.Split('/')[0] }) }
-      if ($st -ne 'running') { $backendIssue = @('failed', "$($Service.target.host) is $st.") }
-      elseif (-not $nets.PSObject.Properties[$Settings.ProxyNetwork]) { $backendIssue = @('failed', "$($Service.target.host) is running but not attached to '$($Settings.ProxyNetwork)'.") }
+      if ($st -ne 'running') {
+        if ($oom) { $backendIssue = @('failed', "$($Service.target.host) was terminated because it ran out of memory. The application failed; the route itself is in place.") }
+        elseif ($st -eq 'dead' -or ($st -eq 'exited' -and $code -notin 0, 137, 143)) { $backendIssue = @('failed', "$($Service.target.host) exited with error code $code. The application failed; see its logs. The route itself is in place.") }
+        elseif ($st -in 'restarting') { $backendIssue = @('warning', "$($Service.target.host) is restarting (exit code $code).") }
+        else { $appStopped = $(if ($st -eq 'created') { 'not started' } elseif ($st -eq 'paused') { 'paused' } else { "stopped (exit code $code)" }) }
+      }
+      elseif (-not $nets.PSObject.Properties[$Settings.ProxyNetwork]) { $backendIssue = @('failed', "$($Service.target.host) is running but not attached to '$($Settings.ProxyNetwork)': an application configuration problem (Traefik cannot reach it).") }
     }
   } elseif ($Service.target.type -eq 'lan') {
     $li = @(Get-LanTargetIssues $Service.target.host (Get-LocalIPv4Addresses) (Get-DockerSubnets))
@@ -396,7 +418,8 @@ function Get-ServiceHealth {
     if ($bad.Count) { $backendIssue = @('failed', (@($li | ForEach-Object { $_.message }) -join ' ')) }
     elseif ($li.Count) { $backendNote = (@($li | ForEach-Object { $_.message }) -join ' ') }
   }
-  if ($backendIssue) { & $add (New-HealthCheck 'backend' 'Traefik to backend' $backendIssue[0] $backendIssue[1]) }
+  if ($appStopped) { & $add (New-HealthCheck 'backend' 'Traefik to backend' 'stopped' "$($Service.target.host) is $appStopped. Start the application before an end-to-end check; DTC does not start it automatically. Its network connectivity is checked once it runs." $false) }
+  elseif ($backendIssue) { & $add (New-HealthCheck 'backend' 'Traefik to backend' $backendIssue[0] $backendIssue[1]) }
   elseif (-not $Service.enabled) { & $add (New-HealthCheck 'backend' 'Traefik to backend' 'skipped' 'The service is disabled.' $false) }
   else {
     $bv = Get-BackendVerdict (Test-BackendFromTraefik -Settings $Settings -Service $Service) $Service $Settings.ProxyNetwork $knownPorts
@@ -410,6 +433,7 @@ function Get-ServiceHealth {
 
   # Application through Traefik (bypasses Cloudflare; proves router -> service -> backend).
   if (-not $Service.enabled) { & $add (New-HealthCheck 'http' 'Application HTTP response' 'skipped' 'The service is disabled.' $false) }
+  elseif ($appStopped) { & $add (New-HealthCheck 'http' 'Application HTTP response' 'skipped' 'Not sent: the application is stopped. Start it, then check again.' $false) }
   else {
     $path = $(if ($pathPrefix) { "$pathPrefix/" } else { '/' })
     $p = Invoke-ProbeRequest "http://127.0.0.1:$($Settings.HttpPort)$path" @{} $hostname
@@ -417,7 +441,8 @@ function Get-ServiceHealth {
     & $add (New-HealthCheck 'http' 'Application HTTP response' $res[0] "$($res[1]) (GET http://$hostname$path via 127.0.0.1:$($Settings.HttpPort))")
   }
 
-  if ($Public -and $exposure -ne 'local') {
+  if ($Public -and $exposure -ne 'local' -and $appStopped) { & $add (New-HealthCheck 'public' 'Public URL' 'skipped' 'Not sent: the application is stopped.' $false) }
+  elseif ($Public -and $exposure -ne 'local') {
     $p = Invoke-ProbeRequest "https://$hostname$(if ($pathPrefix) { "$pathPrefix/" } else { '/' })"
     $pub = ConvertFrom-PublicProbe $p.Status $p.Location $p.Error $exposure
     & $add (New-HealthCheck 'public' 'Public URL' $pub.app $pub.message)
@@ -426,10 +451,12 @@ function Get-ServiceHealth {
   } elseif ($exposure -ne 'local') {
     & $add (New-HealthCheck 'public' 'Public URL' 'skipped' 'Not requested (Check the public URL sends one GET to the hostname from this PC).' $false)
   }
+  $first = Get-FirstFailure $checks.ToArray()
   return [ordered]@{ service = $Service.name; hostname = $hostname; exposure = $exposure; checkedAt = (Get-Date -Format 's'); checks = $checks.ToArray()
-    performed = @($checks | Where-Object { $_.performed }).Count; total = $checks.Count; firstFailure = (Get-FirstFailure $checks.ToArray()) }
+    performed = @($checks | Where-Object { $_.performed }).Count; total = $checks.Count; firstFailure = $first
+    availability = (Get-PathAvailability $checks.ToArray() $appStopped) }
 }
 
 Export-ModuleMember -Function Get-ServiceHealth, ConvertFrom-RoutedStatus, ConvertFrom-PublicProbe, New-HealthCheck, ConvertFrom-AppStatus, Get-LanTargetIssues,
   Get-DockerSubnets, Get-LocalIPv4Addresses, Test-BackendFromTraefik, ConvertFrom-BackendProbe, ConvertFrom-TunnelRoute, Get-FirstFailure,
-  Get-ProbeEvidence, Get-BackendAnswerVerdict, Get-BackendVerdict
+  Get-ProbeEvidence, Get-BackendAnswerVerdict, Get-BackendVerdict, Get-PathAvailability

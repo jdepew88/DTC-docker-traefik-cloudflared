@@ -111,7 +111,10 @@ Test-Condition 'model: without asking Cloudflare, the tunnel is configured but i
 $m3 = ConvertTo-InfrastructureModel -Facts (New-Facts @{ tunnel = [ordered]@{ name = 'home'; status = 'down'; connections = 0; error = '' } })
 Test-Condition 'model: a tunnel without connectors is a problem (running and verified false)' ((Get-Dim $m3 'tunnel' 'running') -eq $false -and (Get-Dim $m3 'tunnel' 'verified') -eq $false -and (Get-Dim $m3 'cloudflared' 'reachable') -eq $false) ''
 $m4 = ConvertTo-InfrastructureModel -Facts (New-Facts @{ targets = [ordered]@{ 'uptime-kuma' = [ordered]@{ exists = $true; state = 'exited'; health = ''; image = 'x' } } })
-Test-Condition 'model: a stopped application container is reported as not running' ((Get-Dim $m4 'app' 'running') -eq $false) ''
+# A stopped optional application is a normal state (lib\AppStatus.psm1): "not checked", never a failure of the hop.
+Test-Condition 'model: a stopped application container is not a failure (running not checked, network not evaluated)' ($null -eq (Get-Dim $m4 'app' 'running') -and $null -eq (Get-Dim $m4 'app' 'reachable') -and @((Get-Component $m4 'app').evidence | Where-Object { $_.ok -eq $false }).Count -eq 0) ''
+$m4b = ConvertTo-InfrastructureModel -Facts (New-Facts @{ targets = [ordered]@{ 'uptime-kuma' = [ordered]@{ exists = $true; state = 'exited'; health = ''; image = 'x'; exitCode = 3; oomKilled = $false; restartCount = 0 } } })
+Test-Condition 'model: a crashed application container (error exit) is a failure of that application' ((Get-Dim $m4b 'app' 'running') -eq $false) ''
 $net = New-Facts
 $net.networks.proxy.containers = @([ordered]@{ name = 'demo-traefik'; ipv4 = '172.20.0.2' })
 $m5 = ConvertTo-InfrastructureModel -Facts $net

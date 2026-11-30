@@ -752,3 +752,42 @@ details.advanced > summary { cursor: pointer; font-weight: 600; }
 .agent-req li, .agent-req dd, .agent-req p { overflow-wrap: anywhere; min-width: 0; }
 .agent-req { min-width: 0; }
 .agent-confirm { margin-top: .8rem; }
+
+/* Health layers (webui/health.js): core infrastructure apart from the application overview. Stopped = neutral grey. */
+.health-host { display: grid; gap: 1rem; margin-bottom: 1rem; }
+.health-host > .card { margin-bottom: 0; }
+.health-core-list { margin-top: .25rem; }
+.small-head { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: .9rem 0 .3rem; }
+.dot.neutral { background: var(--muted); }
+.dot.live { background: var(--live); box-shadow: 0 0 0 3px var(--live-soft); }
+.app-filters { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0 .75rem; }
+.filter-btn { border: 1px solid var(--border); background: var(--surface); color: var(--muted); border-radius: 999px; padding: .25rem .7rem; font: inherit; font-size: .84rem; cursor: pointer; }
+.filter-btn:hover { border-color: var(--border-strong); color: var(--text); }
+.filter-btn[aria-pressed="true"] { background: var(--surface-3); color: var(--text); font-weight: 600; border-color: var(--border-strong); }
+.filter-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.filter-count { font-variant-numeric: tabular-nums; font-weight: 650; }
+.filter-btn.running .filter-count { color: var(--ok); }
+.filter-btn.problem .filter-count { color: var(--err); }
+.filter-btn.starting .filter-count { color: var(--info); }
+.app-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.app-row { border: 1px solid var(--border); border-left-width: 4px; border-radius: var(--radius); padding: .55rem .75rem; background: var(--surface); min-width: 0; }
+.app-row.running { border-left-color: var(--ok); }
+.app-row.stopped, .app-row.notChecked { border-left-color: var(--border-strong); }
+.app-row.starting { border-left-color: var(--info); }
+.app-row.problem { border-left-color: var(--err); }
+.app-row.external { border-left-color: var(--live); }
+.app-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; justify-content: space-between; }
+.app-row-title { min-width: 0; overflow-wrap: anywhere; }
+.app-row-state { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.app-reason { margin: .3rem 0 0; color: var(--muted); overflow-wrap: anywhere; }
+.app-detail { margin-top: .6rem; border-top: 1px solid var(--border); padding-top: .6rem; display: grid; gap: .6rem; min-width: 0; }
+.app-detail .kv { margin: 0; }
+.app-detail .actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.pref-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.pref-row p { flex-basis: 100%; margin: 0; }
+.pref-row select { max-width: 100%; }
+.app-logs pre.log { max-height: 18rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: .5rem .65rem; margin: 0; }
+@media (max-width: 560px) {
+  .app-row-head { align-items: flex-start; }
+  .app-detail .table th, .app-detail .table td { padding: .4rem .5rem; }
+}

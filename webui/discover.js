@@ -228,6 +228,7 @@
   const healthTone = (s) => (s === 'ok' ? 'ok' : s === 'failed' ? 'err' : s === 'warning' ? 'warn' : s === 'auth' ? 'auth' : 'neutral');
   P.healthTone = healthTone;
   P.healthList = (r) => h('div', { class: 'health' },
+    r.availability && r.availability.state === 'unavailable-stopped' ? h('div', { class: 'callout', role: 'status' }, h('p', null, h('strong', null, 'The application is stopped. '), r.availability.text)) : null,
     r.firstFailure ? h('div', { class: 'callout err first-failure' }, h('p', null, h('strong', null, `First failing hop: ${r.firstFailure.label}. `), r.firstFailure.message))
       : h('p', { class: 'small' }, 'No failing hop among the checks performed.'),
     h('p', { class: 'small muted' }, `${r.performed} of ${r.total} checks performed · ${String(r.checkedAt).replace('T', ' ')}. Grey checks were not performed; they are never counted as passed. A lock means a login page answered: reachable, but signing in was not tested.`),

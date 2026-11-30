@@ -41,6 +41,9 @@
     if (o.services.total === 0) actions.push(['Add your first service', 'services']);
     if (o.upgrade && o.upgrade.state === 'available') actions.push([`Newer application files are available (${o.upgrade.installedVersion} → ${o.upgrade.sourceVersion}): preview the upgrade`, 'upgrade']);
     if (!s.verify) actions.push(['Run the end-to-end verification', 'verify']);
+    // Core infrastructure and the application overview (webui\health.js) load after the page, like the diagram.
+    const healthHost = h('div', { class: 'health-host', id: 'overview-health' });
+    if (P.healthCards) P.healthCards(healthHost, ctx);
     const verifyBox = h('div', { id: 'overview-verify' }, s.verify ? window.TPMPages.renderVerification(ctx, s.verify) : null);
     // The diagram and the container-manager link load after the page: the overview never waits for them.
     const miniHost = h('div', { class: 'xp-mini' }, U.topology(nodes, links));
@@ -62,6 +65,7 @@
         h('a', { class: 'btn', href: dash.localUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('gauge'), 'Open Traefik dashboard'),
         managerHost,
         h('button', { type: 'button', class: 'btn', onclick: (e) => verify(e.currentTarget) }, icon('pulse'), 'Check health')),
+      healthHost,
       h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', null, 'Request flow'), help('reverse-proxy', 'Reverse proxy'), h('span', { class: 'grow' }),
         dash.enabled ? ext(dash.publicUrl, 'Public dashboard') : null, h('a', { href: '#explorer' }, 'Explore')), miniHost),
       o.warnings.length || actions.length ? h('section', { class: 'card' }, h('h2', null, 'Needs attention'),

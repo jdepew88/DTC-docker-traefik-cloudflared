@@ -73,6 +73,7 @@ Import-Module (Join-Path $here 'lib\ServiceHealth.psm1') -Force
 Import-Module (Join-Path $here 'lib\BackendResolver.psm1') -Force
 Import-Module (Join-Path $here 'lib\AppCatalog.psm1') -Force
 Import-Module (Join-Path $here 'lib\ComposeLifecycle.psm1') -Force
+Import-Module (Join-Path $here 'lib\AppStatus.psm1') -Force
 Import-Module (Join-Path $here 'lib\AppInstances.psm1') -Force
 Import-Module (Join-Path $here 'lib\SecretStore.psm1') -Force
 Import-Module (Join-Path $here 'lib\CredentialManager.psm1') -Force
@@ -187,6 +188,7 @@ $StaticFiles = @{
   '/deployments.js' = @('deployments.js', 'text/javascript; charset=utf-8')
   '/agent.js' = @('agent.js', 'text/javascript; charset=utf-8')
   '/repositories.js' = @('repositories.js', 'text/javascript; charset=utf-8')
+  '/health.js' = @('health.js', 'text/javascript; charset=utf-8')
   '/learn.json' = @('learn.json', 'application/json; charset=utf-8')
   '/app.css'    = @('app.css', 'text/css; charset=utf-8')
   '/icon.svg'   = @('icon.svg', 'image/svg+xml')
@@ -2456,12 +2458,36 @@ function Get-AppDetailData([string]$Project) {
   }
 }
 
+# Other applications that need this project while they run (read-only). Today: the authentik server, which every route
+# protected by authentik asks about each request. Stopping a project never stops containers of other projects.
+function Get-ProjectDependents([string]$Project) {
+  $settings = Get-Settings
+  $out = @()
+  try { $id = Read-IdentityConfig -Settings $settings; $srv = [string](Get-Prop2 (Get-Prop2 $id 'authentik' $null) 'serverContainer' '') } catch { $srv = '' }
+  if ($srv) {
+    # (Labels as JSON: Windows PowerShell 5.1 drops quotes inside native arguments, so no {{index ... "key"}} here.)
+    $r = Invoke-Docker inspect $srv --format '{{json .Config.Labels}}'
+    $srvProject = ''
+    if ($r.ExitCode -eq 0) { try { $srvProject = [string](Get-Prop2 ((@($r.Output) -join '') | ConvertFrom-Json) 'com.docker.compose.project' '') } catch { } }
+    if ($srvProject -and $srvProject -eq $Project) {
+      $protected = @(@((Read-ServiceRegistry -Settings $settings).services) | Where-Object { $_.enabled -and $_.PSObject.Properties['auth'] -and $_.auth -and [string]$_.auth.provider -eq 'authentik' } | ForEach-Object { [string]$_.name })
+      if ($protected.Count) { $out += [ordered]@{ kind = 'identity'; routes = $protected; reason = "It runs the authentik sign-in server, and $($protected.Count) protected route(s) refuse every request while it is stopped: $($protected -join ', ')." } }
+    }
+  }
+  return $out
+}
+
 function Invoke-AppAction($Body) {
   Assert-Installed
   Assert-Confirmed $Body
   $a = Find-InstalledApp ([string](Get-Field $Body 'project' ''))
   $action = [string](Get-Field $Body 'action' '')
   if ($action -notin 'start', 'stop', 'restart') { Stop-Request 400 "Unknown action '$action'." }
+  # Shared dependency: stopping the sign-in server locks every protected route; say so and require a second confirmation.
+  if ($action -in 'stop', 'restart' -and -not [bool](Get-Field $Body 'confirmDependents' $false)) {
+    $deps = @(Get-ProjectDependents $a.project)
+    if ($deps.Count) { Stop-Request 409 "$($a.name) is a shared dependency: $(@($deps | ForEach-Object { $_.reason }) -join ' ') Confirm again to $action it anyway." @{ dependents = @($deps); needsConfirmDependents = $true } }
+  }
   if ($action -eq 'start' -and -not @(Get-ComposeProjectContainers $a.project).Count) {
     # First start of a prepared project: check memory again, then create the containers (downloads the pinned images).
     try { $mm = Get-InstanceManifest $a; $need = Get-AppResourceEstimate $mm @{}; $res = Get-HostResources; $free = [Math]::Min($res.dockerFreeMB, $res.windowsFreeMB)
@@ -3408,6 +3434,204 @@ function Get-OverviewData {
     domains = @($cf.domains); services = [ordered]@{ total = $services.Count; enabled = @($services | Where-Object { $_.enabled }).Count; published = @($services | Where-Object { $_.enabled -and $_.cloudflare.publish }).Count }
     warnings = $warnings; recent = $recent
   }
+}
+
+# --- Health layers: core infrastructure, optional subsystems, applications (lib\AppStatus.psm1) -----------------------
+# Read-only. One `docker ps -a` + one `docker inspect` of every container, one `docker events` query that returns at once
+# (--until), and TCP connects (no HTTP) to applications outside Docker. Never starts, stops or reconnects anything;
+# stopped applications are not polled over HTTP. Cached for 15 seconds (?fresh=1 skips the cache).
+$script:HealthCache = $null
+$script:ExternalProbeCache = @{}
+
+function Get-AllContainerFacts {
+  $ids = @((Invoke-Docker ps -a -q).Output | Where-Object { "$_" -match '^[0-9a-f]{12,64}$' })
+  if (-not $ids.Count) { return @() }
+  $r = Invoke-Docker inspect $ids
+  if ($r.ExitCode -ne 0) { return @() }
+  return @(foreach ($x in ((@($r.Output) -join "`n") | ConvertFrom-Json)) { ConvertFrom-ContainerInspect $x })
+}
+
+# One TCP connect per external address, remembered for 30 seconds.
+function Get-ExternalProbe([string]$HostName, [int]$Port) {
+  $key = "${HostName}:$Port"
+  $hit = $script:ExternalProbeCache[$key]
+  if ($hit -and ((Get-Date) - $hit.at).TotalSeconds -lt 30) { return $hit.result }
+  $res = Test-ExternalEndpoint $HostName $Port 700
+  $script:ExternalProbeCache[$key] = @{ at = (Get-Date); result = $res }
+  return $res
+}
+
+function ConvertTo-HealthContainerView($Fact, $Events) {
+  $ev = Get-StopEvidence @($Events)
+  return [ordered]@{ name = [string]$Fact.name; service = [string]$Fact.service; image = [string]$Fact.image; state = [string]$Fact.state
+    exitCode = $(if ([string]$Fact.state -in 'exited', 'dead') { [int]$Fact.exitCode } else { $null }); oomKilled = [bool](Get-Prop2 $Fact 'oomKilled' $false)
+    health = $(if ([bool]$Fact.hasHealthcheck) { $(if ([string]$Fact.health) { [string]$Fact.health } else { 'not run yet' }) } else { 'none' })
+    restartPolicy = [string]$Fact.restartPolicy; restartCount = [int]$Fact.restartCount
+    startedAt = $(if ([string]$Fact.startedAt -like '0001-*') { '' } else { [string]$Fact.startedAt }); finishedAt = $(if ([string]$Fact.finishedAt -like '0001-*') { '' } else { [string]$Fact.finishedAt })
+    networks = @(@($Fact.networks) | ForEach-Object { [string]$_.name }); lastEvent = $(if ($ev.lastRequest) { [string]$ev.lastRequest.action } elseif ($ev.lastDie) { 'die' } else { '' }) }
+}
+
+function ConvertTo-HealthRouteView($Service) {
+  $auth = ''; if ($Service.PSObject.Properties['auth'] -and $Service.auth) { $auth = [string]$Service.auth.provider }
+  $publish = [bool]$Service.cloudflare.publish
+  return [ordered]@{ name = [string]$Service.name; enabled = [bool]$Service.enabled; hostnames = @($Service.hostnames); publish = $publish; access = [bool]$Service.cloudflare.access; auth = $auth
+    publicUrl = $(if ($publish -and @($Service.hostnames).Count) { "https://$(@($Service.hostnames)[0])$([string]$Service.pathPrefix)/" } else { '' })
+    localUrl = $(if (@($Service.hostnames).Count) { "http://$(@($Service.hostnames)[0])$([string]$Service.pathPrefix)/" } else { '' }) }
+}
+
+function Get-HealthData([bool]$Fresh = $false) {
+  if (-not $Fresh -and $script:HealthCache -and ((Get-Date) - $script:HealthCache.at).TotalSeconds -lt 15) { return $script:HealthCache.data }
+  $settings = Get-Settings
+  $installed = Test-Installed
+  $status = Get-StatusData
+  $cf = Read-CloudflareConfig -Settings $settings
+  $mode = (Read-SetupDraft).deployment.mode
+  if (-not $mode -and $installed) { $mode = $(if (Test-TunnelTokenFile $settings) { 'tunnel' } else { 'local' }) }
+  if (-not $mode) { $mode = 'local' }
+  $tunnel = $(if ($mode -eq 'tunnel') { Get-TunnelInfo $settings $status $cf } else { $null })
+  $roles = [ordered]@{}; foreach ($x in @($status.stack.Containers)) { $roles[[string]$x.Role] = $x }
+  $core = Get-CoreInfrastructureState ([ordered]@{ installed = $installed; mode = $mode; docker = $status.docker; containers = $roles; traefikApi = [bool]$status.stack.TraefikApi; tunnel = $tunnel })
+  $apps = New-Object System.Collections.ArrayList
+  $subsystems = @()
+  $prefs = [ordered]@{ version = 1; apps = [ordered]@{} }
+  $prefError = ''
+  try { $prefs = Read-AppPreferences $settings } catch { $prefError = $_.Exception.Message }
+  $services = @()
+  if ($installed) { try { $services = @((Read-ServiceRegistry -Settings $settings).services) } catch { } }
+  if ($installed -and $status.docker.EngineRunning) {
+    $all = @(Add-BulkStopContext @(Get-AllContainerFacts))
+    $byName = @{}; foreach ($f in $all) { $byName[[string]$f.name] = $f }
+    $events = Get-ContainerLifecycleEvents 72
+    $own = @(@((Get-StackContainerNames $settings).Values) + @($settings.WhoamiContainer) | Where-Object { $_ })
+    $claimed = @{}; $claimedProjects = @{ ([string]$settings.StackName) = $true }
+    foreach ($n in $own) { $claimed[$n] = $true }
+    $catalog = @(Get-CatalogApps -CatalogDir $CatalogDir | Where-Object { -not @($_.errors).Count })
+    $instances = @(Get-InstalledInstances $settings $catalog @($all | Where-Object { $_.project }) | Where-Object { -not $_.archived })
+    $routeFor = { param([string[]]$Names) @($services | Where-Object { $_.target.type -eq 'docker' -and $Names -contains [string]$_.target.host }) }
+    $add = {
+      param([string]$Id, [string]$Name, [string]$Kind, $Management, [object[]]$Members, [string]$Primary, $RolesMap, [object[]]$Routes, [string]$DefaultPref, [bool]$Prepared, [string]$LocalUrl, [string]$Project)
+      $pref = Get-EffectivePreference $prefs $Id $DefaultPref
+      $ev = @{}; foreach ($m in $Members) { if ($events.ContainsKey([string]$m.name)) { $ev[[string]$m.name] = @($events[[string]$m.name]) } }
+      $st = Get-ApplicationRuntimeState -Members $Members -Primary $Primary -Roles $RolesMap -Preference $pref -EventsByName $ev -Prepared:$Prepared -PrimaryMissingName $(if (-not @($Members).Count) { $Primary } else { '' })
+      $pf = $(if ($Primary -and $byName.ContainsKey($Primary)) { $byName[$Primary] } elseif (@($Members).Count) { @($Members)[0] } else { $null })
+      $net = Get-ApplicationNetworkState $pf ([bool](@($Routes | Where-Object { $_.enabled }).Count)) $settings.ProxyNetwork
+      $st = Merge-NetworkState $st $net
+      $rv = @($Routes | ForEach-Object { ConvertTo-HealthRouteView $_ })
+      $null = $apps.Add([ordered]@{ id = $Id; name = $Name; kind = $Kind; project = $Project; management = $Management; preference = $pref; preferenceDefault = $DefaultPref
+          status = $st; bucket = (Get-ApplicationBucket $st); network = $net; primary = $Primary
+          lastStartedAt = $(if ($pf -and [string]$pf.startedAt -notlike '0001-*') { [string]$pf.startedAt } else { '' })
+          lastStoppedAt = $(if ($pf -and [string]$pf.state -ne 'running' -and [string]$pf.finishedAt -notlike '0001-*') { [string]$pf.finishedAt } else { '' })
+          exitCode = $(if ($pf -and [string]$pf.state -in 'exited', 'dead') { [int]$pf.exitCode } else { $null })
+          containers = @($Members | ForEach-Object { ConvertTo-HealthContainerView $_ $(if ($ev.ContainsKey([string]$_.name)) { $ev[[string]$_.name] } else { @() }) })
+          routes = $rv; localUrl = $LocalUrl; publicUrl = [string](@($rv | Where-Object { $_.publicUrl } | ForEach-Object { $_.publicUrl }) | Select-Object -First 1)
+          routeUrl = [string](@($rv | Where-Object { $_.enabled -and $_.localUrl } | ForEach-Object { $_.localUrl }) | Select-Object -First 1) })
+    }
+    # 1. Applications DTC installed and manages (apps.json): lifecycle controls are offered.
+    foreach ($i in $instances) {
+      $members = @($all | Where-Object { [string]$_.project -eq [string]$i.project -and -not $_.oneoff })
+      foreach ($m in $members) { $claimed[[string]$m.name] = $true }
+      $claimedProjects[[string]$i.project] = $true
+      $rmap = @{}; foreach ($s in @($i.lifecycle.services)) { if ($s.service) { $rmap[[string]$s.service] = [string]$s.lifecycle } }
+      $routes = @(& $routeFor @($members | ForEach-Object { [string]$_.name }))
+      $primary = $(if ($routes.Count) { [string]$routes[0].target.host } else { [string](@($i.lifecycle.services | Where-Object { $_.web -and $_.container } | ForEach-Object { $_.container }) | Select-Object -First 1) })
+      $lu = $(if ($i.localUrl) { [string]$i.localUrl } elseif ($i.localPort) { "http://127.0.0.1:$($i.localPort)/" } else { '' })
+      & $add "dtc:$($i.project)" $(if ($i.label) { [string]$i.label } else { [string]$i.name }) 'dtc-managed' ([ordered]@{ by = 'DTC'; canControl = $true; note = 'Installed and managed by DTC.' }) $members $primary $rmap $routes 'on-demand' ([bool]($i.prepared -and -not $members.Count)) $lu ([string]$i.project)
+    }
+    # 2. Applications recorded in the application registry (observed, integrated, connected): read-only.
+    $registry = $null
+    try { $registry = Read-ContractRegistry $settings } catch { }
+    foreach ($ri in @(if ($registry) { @($registry.instances) })) {
+      $t = Get-Prop2 $ri 'target' $null
+      $proj = [string](Get-Prop2 $t 'project' ''); $cn = [string](Get-Prop2 $t 'container' '')
+      if (($proj -and $claimedProjects.ContainsKey($proj)) -or ($cn -and $claimed.ContainsKey($cn) -and -not $proj)) { continue }
+      $auth = Get-Prop2 $ri 'authority' $null
+      $mgmt = [ordered]@{ by = [string](Get-Prop2 $auth 'label' 'another tool'); canControl = $false; note = "Managed outside DTC ($([string](Get-Prop2 $auth 'label' 'another tool'))): DTC observes it and does not start or stop it." }
+      if ([string](Get-Prop2 $ri 'kind' 'container') -eq 'endpoint' -or (Get-Prop2 $ri 'endpoint' $null)) {
+        $ep = Get-Prop2 $ri 'endpoint' $null
+        $pref = Get-EffectivePreference $prefs "registry:$($ri.instanceId)" 'external'
+        $probe = $(if ($pref -ne 'disabled' -and [string](Get-Prop2 $ep 'host' '') -and [int](Get-Prop2 $ep 'port' 0)) { Get-ExternalProbe ([string]$ep.host) ([int]$ep.port) } else { $null })
+        $st = Get-ExternalRuntimeState $probe $pref
+        $null = $apps.Add([ordered]@{ id = "registry:$($ri.instanceId)"; name = [string]$ri.name; kind = 'connected'; project = ''; management = $mgmt; preference = $pref; preferenceDefault = 'external'; status = $st; bucket = (Get-ApplicationBucket $st)
+            network = [ordered]@{ configured = @(); attached = @(); active = 'not-applicable'; text = 'Outside Docker.' }; primary = ''; lastStartedAt = ''; lastStoppedAt = ''; exitCode = $null; containers = @(); routes = @(); localUrl = ''; publicUrl = ''; routeUrl = ''
+            address = "$([string](Get-Prop2 $ep 'host' '')):$([int](Get-Prop2 $ep 'port' 0))" })
+        continue
+      }
+      $members = @(if ($proj) { @($all | Where-Object { [string]$_.project -eq $proj -and -not $_.oneoff }) } elseif ($cn -and $byName.ContainsKey($cn)) { @($byName[$cn]) })
+      foreach ($m in $members) { $claimed[[string]$m.name] = $true }
+      if ($proj) { $claimedProjects[$proj] = $true }
+      $routes = @(& $routeFor @(@($members | ForEach-Object { [string]$_.name }) + @($cn) | Where-Object { $_ }))
+      $primary = $(if ($routes.Count) { [string]$routes[0].target.host } else { $cn })
+      & $add "registry:$($ri.instanceId)" ([string]$ri.name) 'docker-external' $mgmt $members $primary $null $routes 'on-demand' $false '' $proj
+    }
+    # 3. Routes to anything else: other Docker containers (read-only), Windows-host and LAN services (external).
+    foreach ($s in $services) {
+      $type = [string]$s.target.type; $h = [string]$s.target.host
+      if ($type -eq 'docker') {
+        if ($claimed.ContainsKey($h)) { continue }
+        $f = $(if ($byName.ContainsKey($h)) { $byName[$h] } else { $null })
+        $proj = $(if ($f) { [string]$f.project } else { '' })
+        $members = @(if ($proj) { @($all | Where-Object { [string]$_.project -eq $proj -and -not $_.oneoff }) } elseif ($f) { @($f) })
+        foreach ($m in $members) { $claimed[[string]$m.name] = $true }
+        if ($proj) { $claimedProjects[$proj] = $true }
+        $routes = @(& $routeFor @(@($members | ForEach-Object { [string]$_.name }) + @($h)))
+        & $add $(if ($proj) { "docker:$proj" } else { "docker:$h" }) $(if ($s.PSObject.Properties['displayName'] -and $s.displayName) { [string]$s.displayName } else { [string]$s.name }) 'docker-external' ([ordered]@{ by = 'Docker'; canControl = $false; note = 'A Docker container DTC routes to but did not install. Start and stop it where it was created (Docker Desktop, Compose, Portainer, Arcane).' }) $members $h $null $routes $(if ($s.enabled) { 'on-demand' } else { 'disabled' }) $false '' $proj
+      } else {
+        $id = "route:$($s.name)"
+        $pref = Get-EffectivePreference $prefs $id $(if ($s.enabled) { 'external' } else { 'disabled' })
+        $probeHost = $(if ($type -eq 'host' -or $h -eq 'host.docker.internal') { '127.0.0.1' } else { $h })
+        $probe = $(if ($pref -ne 'disabled') { Get-ExternalProbe $probeHost ([int]$s.target.port) } else { $null })
+        $st = Get-ExternalRuntimeState $probe $pref
+        $rv = @(ConvertTo-HealthRouteView $s)
+        $null = $apps.Add([ordered]@{ id = $id; name = $(if ($s.PSObject.Properties['displayName'] -and $s.displayName) { [string]$s.displayName } else { [string]$s.name }); kind = $(if ($type -eq 'host') { 'windows-host' } else { 'lan' }); project = ''
+            management = [ordered]@{ by = $(if ($type -eq 'host') { 'Windows' } else { 'Another computer on the network' }); canControl = $false; note = 'Runs outside Docker: DTC routes to it and checks whether its port answers. Start and stop it where it runs.' }
+            preference = $pref; preferenceDefault = 'external'; status = $st; bucket = (Get-ApplicationBucket $st)
+            network = [ordered]@{ configured = @(); attached = @(); active = 'not-applicable'; text = 'Outside Docker: Traefik reaches it at the address below.' }; primary = ''; lastStartedAt = ''; lastStoppedAt = ''; exitCode = $null; containers = @()
+            routes = $rv; localUrl = $(if ($type -eq 'host') { "http://127.0.0.1:$([int]$s.target.port)/" } else { '' }); publicUrl = [string]$rv[0].publicUrl; routeUrl = [string]$rv[0].localUrl; address = "${probeHost}:$([int]$s.target.port)" })
+      }
+    }
+    # Optional subsystems.
+    $managers = @(foreach ($mf in $all) {
+        if ([string]$mf.image -notmatch '(^|/)(portainer-ce|portainer-ee|portainer|arcane)(:|@|$)') { continue }
+        $kind = ($Matches[2] -replace '-(ce|ee)$', '')
+        $port = @(@($mf.ports) | Where-Object { $_.hostPort } | Select-Object -First 1)
+        [ordered]@{ kind = $kind; state = [string]$mf.state; url = $(if ($port.Count) { "http://127.0.0.1:$($port[0].hostPort)/" } else { '' }) } })
+    $subsystems = @(Get-SubsystemStates ([ordered]@{
+          protectedRoutes = @($services | Where-Object { $_.enabled -and $_.PSObject.Properties['auth'] -and $_.auth -and [string]$_.auth.provider -eq 'authentik' } | ForEach-Object { [string]$_.name })
+          identity = (Get-IdentityExplorerFacts $settings)
+          accessRoutes = @($services | Where-Object { $_.enabled -and $_.cloudflare.publish -and $_.cloudflare.access } | ForEach-Object { [string]$_.name })
+          managers = $managers }))
+  }
+  $list = @($apps.ToArray() | Sort-Object @{ e = { @{ problem = 0; starting = 1; running = 2; external = 3; stopped = 4; notChecked = 5 }[[string]$_.bucket] } }, @{ e = { [string]$_.name } })
+  $data = [ordered]@{
+    checkedAt = (Get-Date -Format 's'); installed = $installed; mode = $mode
+    core = $core; subsystems = $subsystems; applications = $list; counts = (Get-ApplicationCounts $list)
+    summary = (Get-HealthSummary $core $subsystems $list)
+    preferences = @(Get-AppPreferenceNames | ForEach-Object { [ordered]@{ id = $_; text = (Get-AppPreferenceText $_) } }); preferencesError = $prefError
+  }
+  $script:HealthCache = @{ at = (Get-Date); data = $data }
+  return $data
+}
+
+# Resource use of running containers (docker stats, one sample). Only on request: it takes a second or two.
+function Get-HealthResourcesData {
+  Assert-Installed
+  $r = Invoke-Docker stats --no-stream --format '{{.Name}}|{{.CPUPerc}}|{{.MemUsage}}'
+  if ($r.ExitCode -ne 0) { return [ordered]@{ ok = $false; containers = @() } }
+  return [ordered]@{ ok = $true; checkedAt = (Get-Date -Format 's'); containers = @(foreach ($l in @($r.Output)) { $p = "$l".Split('|'); if ($p.Count -ge 3) { [ordered]@{ name = $p[0]; cpu = $p[1]; memory = ($p[2] -split '/')[0].Trim() } } }) }
+}
+
+# Sets the operational preference of one application ("default" removes it). Changes only config\app-preferences.json;
+# never starts, stops or reconfigures the application.
+function Save-AppPreferenceRequest($Body) {
+  Assert-Installed
+  $id = [string](Get-Field $Body 'id' '')
+  $pref = [string](Get-Field $Body 'preference' '')
+  $settings = Get-Settings
+  try { $doc = Set-AppPreference (Read-AppPreferences $settings) $id $pref } catch { Stop-Request 400 $_.Exception.Message }
+  Save-AppPreferences $settings $doc
+  $script:HealthCache = $null
+  Write-Audit 'app-preference' "$id=$pref"
+  return [ordered]@{ ok = $true; id = $id; preference = $(if ($pref -eq 'default') { '' } else { $pref }) }
 }
 
 # Expert view: the generated configuration of this instance and the commands the tool runs. Non-secret files only;
@@ -6829,6 +7053,7 @@ function Invoke-AgentRoute($Request, $Body, $Token) {
     'GET /api/agent/status' { return Get-AgentStatusData $Token }
     'GET /api/agent/catalog' { return Get-AgentCatalogData }
     'GET /api/agent/apps' { return Get-AppsData }
+    'GET /api/agent/health' { return Get-HealthData ([string]$Request.Query['fresh'] -eq '1') }
     'GET /api/agent/applications' { return Get-ApplicationsData }
     'GET /api/agent/containers' { return Get-DockerContainersData }
     'GET /api/agent/services' { return Get-AgentServicesData }
@@ -6966,6 +7191,9 @@ function Invoke-ApiRoute($Request, $Body) {
     'GET /api/dashboard' { return Get-DashboardData }
     'POST /api/dashboard/settings' { return Save-DashboardSettingsRequest $Body }
     'GET /api/overview' { return Get-OverviewData }
+    'GET /api/health' { return Get-HealthData ([string]$Request.Query['fresh'] -eq '1') }
+    'GET /api/health/resources' { return Get-HealthResourcesData }
+    'POST /api/apps/preference' { return Save-AppPreferenceRequest $Body }
     'GET /api/infrastructure' { return Get-InfrastructureData }
     'GET /api/docker/containers' { return Get-DockerContainersData }
     'GET /api/docker/claims' { return Get-HostnameClaimsData ([string]$Request.Query['hostname']) ([string]$Request.Query['service']) }

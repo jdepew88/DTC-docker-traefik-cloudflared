@@ -571,5 +571,46 @@ test('catalog: one state per card (managed, detected, unsupported, manual setup,
   assert.strictEqual(L.verificationText(null).text, 'Verification: not recorded');
 });
 
+test('health: application filters and counts follow the server buckets; stopped is never a problem', () => {
+  const apps = [
+    { id: 'a', bucket: 'running', status: { key: 'running-healthy' } }, { id: 'b', bucket: 'stopped', status: { key: 'stopped', tone: 'neutral' } },
+    { id: 'c', bucket: 'stopped', status: { key: 'not-started' } }, { id: 'd', bucket: 'problem', status: { key: 'failed' } },
+    { id: 'e', bucket: 'external', status: { key: 'external-available' } }, { id: 'f', bucket: 'notChecked', status: { key: 'unknown' } },
+  ];
+  assert.deepStrictEqual(L.appFilterCounts(apps), { all: 6, running: 1, stopped: 2, starting: 0, problem: 1, external: 1, notChecked: 1 });
+  assert.deepStrictEqual(L.filterApps(apps, 'stopped').map((a) => a.id), ['b', 'c']);
+  assert.strictEqual(L.filterApps(apps, 'all').length, 6);
+  assert.strictEqual(L.filterApps(null, 'running').length, 0);
+  assert.deepStrictEqual(L.APP_FILTERS.map(([k]) => k), ['all', 'running', 'stopped', 'starting', 'problem', 'external', 'notChecked']);
+});
+
+test('health: lifecycle controls only for DTC-managed applications; external ones are read-only with a reason', () => {
+  const managed = (key) => ({ kind: 'dtc-managed', management: { canControl: true }, status: { key }, routes: [{ enabled: true }], localUrl: 'http://127.0.0.1:1/' });
+  assert.deepStrictEqual(['start', 'stop', 'restart'].map((k) => L.appControls(managed('stopped'))[k]), [true, false, false]);
+  assert.deepStrictEqual(['start', 'stop', 'restart'].map((k) => L.appControls(managed('running-healthy'))[k]), [false, true, true]);
+  assert.ok(L.appControls(managed('unreachable')).stop, 'a running app that Traefik cannot reach can still be stopped');
+  assert.ok(L.appControls(managed('stopped')).health && L.appControls(managed('stopped')).logs && L.appControls(managed('stopped')).open);
+  const ext = L.appControls({ kind: 'docker-external', management: { canControl: false, note: 'Managed in Portainer.' }, status: { key: 'stopped' }, routes: [] });
+  assert.ok(!ext.start && !ext.stop && !ext.restart && !ext.logs && !ext.health);
+  assert.strictEqual(ext.readOnlyReason, 'Managed in Portainer.');
+  const spoof = L.appControls({ kind: 'windows-host', management: { canControl: true }, status: { key: 'external-unavailable' } });
+  assert.ok(!spoof.start && !spoof.stop, 'only the dtc-managed kind gets controls');
+});
+
+test('health: the deployment headline comes from the core only; path availability tones', () => {
+  assert.deepStrictEqual(L.coreHeadline({ state: 'ok', tone: 'ok', label: 'Healthy' }), { tone: 'ok', label: 'Healthy' });
+  assert.deepStrictEqual(L.coreHeadline(null), { tone: 'neutral', label: 'Not checked' });
+  assert.strictEqual(L.pathAvailabilityText({ availability: { state: 'unavailable-stopped', text: 'x' } }).tone, 'neutral');
+  assert.strictEqual(L.pathAvailabilityText({ availability: { state: 'failed-path', text: 'x' } }).tone, 'err');
+  assert.strictEqual(L.pathAvailabilityText({ availability: { state: 'available', text: 'x' } }).tone, 'ok');
+  assert.strictEqual(L.pathAvailabilityText({}), null);
+});
+
+test('explorer: an application hop with only stopped (not checked) applications is not a problem', () => {
+  const app = { id: 'app', applicable: true, dims: { detected: true, configured: true, running: null, reachable: null, authenticated: null, verified: null } };
+  assert.notStrictEqual(L.componentStatus(app).key, 'failed');
+  assert.strictEqual(L.componentStatus({ ...app, dims: { ...app.dims, running: false } }).key, 'failed', 'a crashed application still shows');
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 process.exit(failures.length ? 1 : 0);

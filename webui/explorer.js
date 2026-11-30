@@ -190,7 +190,7 @@
   const TOOLS = ['docker', 'compose', 'socket-proxy', 'manager'];
   // Request-path health checks (POST /api/services/health) shown on the component they test.
   const HEALTH_NODE = { dns: 'dns', access: 'access', tunnel: 'tunnel', router: 'router', service: 'service', backend: 'network', http: 'app', public: 'edge' };
-  const HEALTH_STATUS = { ok: { tone: 'ok', label: 'Verified', icon: 'check-double' }, failed: { tone: 'err', label: 'Failed', icon: 'x' }, warning: { tone: 'warn', label: 'Warning', icon: 'alert' }, skipped: { tone: 'neutral', label: 'Not checked', icon: 'minus' }, auth: { tone: 'neutral', label: 'Login required', icon: 'lock' } };
+  const HEALTH_STATUS = { ok: { tone: 'ok', label: 'Verified', icon: 'check-double' }, failed: { tone: 'err', label: 'Failed', icon: 'x' }, warning: { tone: 'warn', label: 'Warning', icon: 'alert' }, skipped: { tone: 'neutral', label: 'Not checked', icon: 'minus' }, stopped: { tone: 'neutral', label: 'Application stopped', icon: 'pause' }, auth: { tone: 'neutral', label: 'Login required', icon: 'lock' } };
   const healthFor = (health, id) => (health ? arr(health.checks).find((x) => HEALTH_NODE[x.id] === id) : null);
 
   // --- Helpers ---------------------------------------------------------------------------------------------------------
@@ -251,7 +251,7 @@
       case 'middleware': return arr(f.middlewares).length ? `${arr(f.middlewares).length} loaded` : '';
       case 'service': return `${arr(m.flows).filter((x) => x.enabled).length} backend(s)`;
       case 'network': return m.instance.proxyNetwork;
-      case 'app': return `${arr(m.flows).length} service(s)`;
+      case 'app': { const n = f.counts || {}; return [n.running ? `${n.running} running` : '', n.stopped ? `${n.stopped} stopped` : '', n.external ? `${n.external} external` : '', n.problem ? `${n.problem} with a problem` : ''].filter(Boolean).join(' · ') || `${arr(m.flows).length} service(s)`; }
       case 'docker': return f.serverVersion ? `Engine ${f.serverVersion}` : '';
       case 'compose': return f.project || '';
       default: return '';
@@ -355,6 +355,7 @@
         h('div', null, h('h2', { id: 'xp-detail-title', tabindex: '-1' }, titleOf(id)), h('p', { class: 'muted small' }, info.zone ? 'On the request path' : 'Tool or supporting component (not a hop)')),
         statusChip(st)),
       h('p', null, easy ? info.easyWhat : info.what),
+      id === 'app' ? h('div', { class: 'callout', role: 'note' }, h('p', null, 'Applications are optional. A stopped application is a normal state: it is shown in grey and never counts as an infrastructure problem; its network is checked once it runs. Red here means a specific application has a fault (missing container, crash, out of memory, failed health check, or running without the shared network).'), h('p', null, h('a', { href: '#overview' }, 'See every application on the Overview'))) : null,
       c.applicable === false ? h('div', { class: 'callout' }, h('p', null, id === 'access' ? 'Not in use: no service asks for a Cloudflare Access login.' : 'Not used by this deployment (local only).')) : null,
       sec('Why it is here', h('p', null, info.why)),
       connects.length ? sec('Connects to', h('ul', { class: 'xp-connects' }, connects)) : null,

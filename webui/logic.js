@@ -729,6 +729,50 @@
     return { tone: 'ok', text: a.windowless ? 'On (silent, waits for Docker Desktop)' : 'On (waits for Docker Desktop; a console may flash briefly)' };
   }
 
+  // --- Health layers (GET /api/health, lib\AppStatus.psm1) -----------------------------------------------------------
+  // Core infrastructure decides the deployment status; applications have their own overview where stopped is neutral.
+  const APP_FILTERS = [
+    ['all', 'All'], ['running', 'Running'], ['stopped', 'Stopped'], ['starting', 'Starting'], ['problem', 'Unhealthy or failed'], ['external', 'External'], ['notChecked', 'Not checked'],
+  ];
+  const APP_KIND_LABELS = { 'dtc-managed': 'Managed by DTC', 'docker-external': 'Docker, managed elsewhere', 'windows-host': 'Windows host', lan: 'LAN service', connected: 'Connected service' };
+  const PREFERENCE_LABELS = { 'on-demand': 'On demand', 'always-running': 'Always running', external: 'Manual / external', disabled: 'Disabled' };
+  // Pure: the applications that match a filter (bucket from the server; 'all' matches everything).
+  function filterApps(apps, filter) {
+    const list = Array.isArray(apps) ? apps : [];
+    if (!filter || filter === 'all') return list;
+    return list.filter((a) => a && a.bucket === filter);
+  }
+  // Pure: counts per filter from the list (the server's counts are the same numbers; this keeps the UI consistent).
+  function appFilterCounts(apps) {
+    const out = { all: 0, running: 0, stopped: 0, starting: 0, problem: 0, external: 0, notChecked: 0 };
+    for (const a of Array.isArray(apps) ? apps : []) { out.all += 1; if (a && Object.prototype.hasOwnProperty.call(out, a.bucket)) out[a.bucket] += 1; }
+    return out;
+  }
+  // Pure: which controls an application gets. Only DTC-managed apps get lifecycle controls; everything else is read-only
+  // (Open and Check health stay available when it has an address or a route).
+  function appControls(a) {
+    const st = (a && a.status && a.status.key) || '';
+    const running = ['running-healthy', 'running-unchecked', 'running-unhealthy', 'unreachable', 'starting', 'partial', 'restarting'].includes(st);
+    const managed = !!(a && a.management && a.management.canControl && a.kind === 'dtc-managed');
+    return {
+      start: managed && !running && st !== 'stopping', stop: managed && running, restart: managed && running,
+      open: !!(a && (a.routeUrl || a.localUrl || a.publicUrl)), logs: managed, health: !!(a && Array.isArray(a.routes) && a.routes.some((r) => r.enabled)),
+      settings: true, readOnlyReason: managed ? '' : ((a && a.management && a.management.note) || 'DTC does not control this application.'),
+    };
+  }
+  // Pure: the deployment headline from the core state only. Applications never turn it red.
+  function coreHeadline(core) {
+    if (!core) return { tone: 'neutral', label: 'Not checked' };
+    return { tone: core.tone || 'neutral', label: core.label || 'Not checked' };
+  }
+  // Pure: the availability line of one request-path check (POST /api/services/health).
+  function pathAvailabilityText(r) {
+    const a = r && r.availability;
+    if (!a) return null;
+    const tone = { available: 'ok', 'unavailable-stopped': 'neutral', 'unavailable-application': 'warn', 'failed-path': 'err', 'not-verified': 'neutral' }[a.state] || 'neutral';
+    return { tone, text: a.text };
+  }
+
   return {
     ROUTING_STATES, routingState, routingEvidence, endpointAudience, endpointKind, ROUTING_HELP, routingHelp, journeyPath,
     DEPLOYMENT_STATES, deploymentState, statusTone, serviceGroups, terminationText, healthText, shortImage, roleSource, catalogInstallState, instanceTitle,
@@ -746,5 +790,6 @@
     stableStringify, fingerprint, reviewState, markReviewed, reopenReview,
     STATUS, statusFromReview, worstStatus,
     formatBytes, splitEmails, isEmail,
+    APP_FILTERS, APP_KIND_LABELS, PREFERENCE_LABELS, filterApps, appFilterCounts, appControls, coreHeadline, pathAvailabilityText,
   };
 });
