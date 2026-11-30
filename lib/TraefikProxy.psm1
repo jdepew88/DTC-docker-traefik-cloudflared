@@ -630,7 +630,7 @@ function Test-ServiceDefinition {
 
   if ($s.cloudflare.publish) {
     if (-not $s.cloudflare.access -and -not $s.PSObject.Properties['auth']) {
-      & $warn 'cloudflare.access' 'Without Cloudflare Access anyone on the Internet can reach this app. Only do this if the app has its own login.'
+      & $warn 'cloudflare.access' 'This application will be publicly reachable without verified authentication (no authentik and no Cloudflare Access in front of it). Continue only if you intend to make it public.'
     }
     $text = ($n + ' ' + $s.description + ' ' + ($s.hostnames -join ' '))
     if ($text -match $script:MediaHints -or $script:MediaPorts -contains $t.port) {

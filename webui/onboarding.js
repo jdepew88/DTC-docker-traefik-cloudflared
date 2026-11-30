@@ -5,7 +5,7 @@
 // outside Docker (Windows, WSL, a VM, another computer). Nothing changes until the review is approved. Generated
 // credentials are never shown unless the user asks (masked, with an explicit Show), and never logged.
 (() => {
-  const U = window.TPMUI;
+  const U = window.TPMUI; const L = window.TPMLogic;
   const { arr, h, fill, clear, icon, plainChip, toast, api, withBusy, field, gate, kv, technical, checkItem } = U;
   const P = (window.TPMPages = window.TPMPages || {});
   const ROLE = { web: 'web', 'web-candidate': 'web?', database: 'database', cache: 'cache', broker: 'broker', directory: 'directory', worker: 'worker', infrastructure: 'infrastructure' };
@@ -68,6 +68,8 @@
       h('p', { class: 'muted' }, `Containers and Compose projects on this Docker engine, grouped into applications (a web front end with its database and cache is one application). Nothing is recreated or restarted; DTC adds only a route, sign-in and publication it owns. Proxy network: ${S.discover.proxyNetwork}.`),
       field({ id: 'add-filter', label: 'Filter', control: filter }), listHost));
     draw();
+    let want = ''; try { want = U.store('tpm.add.container') || ''; if (want) localStorage.removeItem('tpm.add.container'); } catch (e) { want = ''; }
+    if (want) { const a = list.find((x) => arr(x.containers).some((c) => c.name === want)); if (a) S.selected = a.key; }
     if (S.selected) { const a = list.find((x) => x.key === S.selected); if (a) discoverForm(a, formHost); }
   }
 
@@ -96,7 +98,24 @@
       h('div', { class: 'actions' }, choose));
   }
 
+  // Express / Standard: a subdomain in front of the primary domain (Settings). Advanced / Expert: any allowed domain, or a
+  // full hostname. A pasted full hostname under the primary domain is reduced to its subdomain.
   function hostnameField(f, idp) {
+    const pd = (S.data.primaryDomain && S.data.primaryDomain.domain) || '';
+    if (pd && !U.atLeast('advanced')) {
+      if (f.sub === undefined) f.sub = L.suggestSubdomain(f.name);
+      const sub = h('input', { id: `${idp}-host`, value: f.sub || '', placeholder: 'app', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Subdomain', 'aria-describedby': `${idp}-host-result` });
+      const result = h('p', { id: `${idp}-host-result`, class: 'small hostname-result', 'aria-live': 'polite' });
+      const sync = () => {
+        const r = L.resolveHostnameInput(sub.value, pd, false);
+        if (r.ok && r.subdomain && sub.value.trim().toLowerCase() !== r.subdomain && /\./.test(sub.value)) sub.value = r.subdomain;
+        f.sub = r.ok ? r.subdomain : sub.value.trim().toLowerCase(); f.domain = pd; f.hostname = r.ok ? r.hostname : '';
+        fill(result, r.ok ? ['Result: ', h('strong', { class: 'mono' }, r.hostname)] : h('span', { class: 'warn-text' }, r.error));
+      };
+      sub.addEventListener('input', sync); sub.addEventListener('change', sync); sync();
+      return field({ id: `${idp}-host`, label: 'Subdomain', control: h('div', null, h('div', { class: 'hostname-row' }, sub, h('span', { class: 'suffix mono' }, `.${pd}`)), result),
+        hint: 'Suggested from the name; edit it if you like. The domain comes from Settings > Primary domain.' });
+    }
     const domains = arr(S.data.domains);
     if (!domains.length) {
       const inp = h('input', { id: `${idp}-host`, value: f.hostname || '', placeholder: 'app.example.com', autocomplete: 'off', spellcheck: 'false' });
@@ -120,7 +139,8 @@
   function authAndPublish(f, idp, rerender) {
     const idReady = !!(S.data.identity && S.data.identity.ready);
     const cfReady = !!(S.data.cloudflare && S.data.cloudflare.ready);
-    if (!f.auth) f.auth = idReady ? 'authentik' : 'none';
+    const pref = (S.data.defaultAuth && S.data.defaultAuth.value) || (idReady ? 'authentik' : 'none');
+    if (!f.auth) f.auth = pref === 'authentik' && !idReady ? 'none' : pref;
     if (!f.exposure) f.exposure = 'local';
     const emails = h('input', { id: `${idp}-emails`, value: f.emails || '', placeholder: 'you@example.com', spellcheck: 'false' });
     emails.addEventListener('input', () => { f.emails = emails.value; });
@@ -147,7 +167,10 @@
     const ack = [];
     if (f.ackPublic) ack.push('public-without-signin');
     if (f.ackDefault) ack.push('default-credential-changed');
-    return { name: f.name, hostname: f.hostname, auth: f.auth, exposure: f.exposure, acknowledge: ack, accessEmails: String(f.emails || '').split(/[\s,;]+/).filter(Boolean) };
+    const pd = (S.data.primaryDomain && S.data.primaryDomain.domain) || '';
+    const sub = pd && f.hostname && f.hostname.endsWith(`.${pd}`) ? f.hostname.slice(0, -(pd.length + 1)) : '';
+    return { name: f.name, ...(sub ? { subdomain: sub } : { hostname: f.hostname, fullHostname: true }), auth: f.auth, exposure: f.exposure, acknowledge: ack, accessEmails: String(f.emails || '').split(/[\s,;]+/).filter(Boolean),
+      ...(f.updateRoute ? { updateRoute: f.updateRoute } : {}) };
   }
 
   function discoverForm(a, host) {
@@ -272,8 +295,20 @@
     const ex = r.existing || {};
     fill(host, h('section', { class: 'card add-review', 'aria-labelledby': 'add-review-title' },
       h('h2', { id: 'add-review-title', tabindex: '-1' }, `Review: ${r.name} at ${r.hostname}`),
+      r.existingIntegration ? h('div', { class: 'callout info', 'data-existing-integration': '' },
+        h('p', null, h('strong', null, r.existingIntegration.message)),
+        kv([['Existing route', r.existingIntegration.route], ['Hostname', r.existingIntegration.hostname], ['Current backend', r.existingIntegration.previousBackend], ['New backend', r.existingIntegration.proposedBackend],
+          ['Why it is the same application', r.existingIntegration.evidence, 'intermediate'], ['Sign-in today', r.existingIntegration.auth === 'none' ? 'none' : r.existingIntegration.auth], ['Published', r.existingIntegration.published ? 'yes, through Cloudflare' : 'no']])) : null,
+      r.upToDate ? h('div', { class: 'callout', role: 'status' }, h('p', null, 'Already up to date: nothing to change.')) : null,
+      h('section', { class: 'review-summary', 'aria-label': 'Summary' }, kv([
+        ['Application', r.name], ['Hostname', r.hostname], ['Backend', (r.connectivity && r.connectivity.backendUrl) || ''],
+        ['Sign-in', auth.provider === 'authentik' ? (auth.choice === 'layered' ? 'Cloudflare Access + authentik' : 'authentik') : auth.provider === 'cloudflare-access' ? 'Cloudflare Access' : 'none'],
+        ['Publication', pub.exposure === 'public' ? 'Public through the Cloudflare Tunnel' : 'Local only'],
+        ['Creates / updates', `${arr(r.creates).length} / ${arr(r.modifies).length}`], ['Reuses', String(arr(r.reuses).length)]])),
       arr(r.blockers).length ? h('div', { class: 'callout err', 'data-blockers': '' }, h('p', null, h('strong', null, 'This cannot be applied yet:')), list(r.blockers)) : null,
-      arr(r.warnings).length ? h('div', { class: 'callout warn' }, list(r.warnings)) : null,
+      arr(r.diagnostics).filter((d) => d.severity !== 'error').length ? h('ul', { class: 'checks diagnostics', 'data-diagnostics': '' }, arr(r.diagnostics).filter((d) => d.severity !== 'error' && (d.severity !== 'info' || U.atLeast('intermediate'))).map((d) =>
+        checkItem(L.diagnosticTone(d), d.message, d.resolution || '', U.atLeast('advanced') ? `${d.id}${d.count > 1 ? ` · found ${d.count} times (${arr(d.sources).join(', ')})` : ''}` : ''))) : null,
+      arr(r.warnings).filter((w) => !arr(r.diagnostics).some((d) => d.message === w)).length ? h('div', { class: 'callout warn' }, list(arr(r.warnings).filter((w) => !arr(r.diagnostics).some((d) => d.message === w)))) : null,
       h('div', { class: 'review-grid' },
         h('div', null, h('h3', null, 'What exists today'),
           ex.kind === 'service' ? h('p', null, `${ex.locationLabel}: `, h('span', { class: 'mono' }, ex.url)) :
@@ -284,6 +319,7 @@
           h('p', { class: 'small' }, h('strong', null, 'Stays externally managed: '), arr(r.ownership && r.ownership.externallyManaged).join('; '))),
         h('div', null, h('h3', null, 'DTC will create'), list(r.creates, (x) => [h('strong', null, x.name), x.detail ? ` — ${x.detail}` : ''])),
         h('div', null, h('h3', null, 'DTC will modify'), list(r.modifies, (x) => [h('strong', null, x.name), x.detail ? ` — ${x.detail}` : ''])),
+        h('div', null, h('h3', null, 'Reused as it is'), list(r.reuses, (x) => [h('strong', null, x.name), x.detail ? ` — ${x.detail}` : ''])),
         h('div', null, h('h3', null, 'Left untouched'), list(r.untouched)),
         h('div', null, h('h3', null, 'Backend connectivity'), h('p', { class: 'mono' }, conn.backendUrl || ''),
           test ? h('ul', { class: 'checks' }, checkItem(['ok', 'auth'].includes(test.state) ? 'ok' : test.state === 'warning' ? 'warn' : ['skipped', 'pending'].includes(test.state) ? 'neutral' : 'err', test.label || test.result || 'Connection test', test.message)) : null,

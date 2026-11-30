@@ -113,19 +113,17 @@ try {
     $card -match 'DTC Managed' -and $card -match 'catalog:uptime-kuma' -and $card -match 'curated' -and $found -match 'Portainer' -and $found -match 'suggested: DTC Integrated' -and $found -match 'wiki-db-1 \(private\)') "$card | $found"
   Shot 'applications-1-list'
 
-  # Integrate the found stack.
+  # Integrate the found stack: one integration workflow (1.5.0). The button hands the container to Add application
+  # (subdomain, sign-in, publication, reuse of an existing route); the review itself is covered by Test-Onboarding and
+  # Test-IntegrationModel. The Applications page lists the result.
+  $null = Js "try { localStorage.removeItem('tpm.add.container'); } catch (e) {} true"
   $null = Click '[data-unmanaged=wiki] [data-action=integrate]'
-  $null = Wait "!!document.querySelector('[data-unmanaged=wiki] form')" 10
-  $null = Js "document.querySelector('[data-unmanaged=wiki] input[type=text]').value = 'wiki.home.example'; true"
-  $null = Click '[data-unmanaged=wiki] [data-action=integrate-plan]'
-  $ok = Wait "!!document.querySelector('[data-action=integrate-apply]')" 10
-  $preview = Js "document.querySelector('[data-unmanaged=wiki] .app-detail').textContent"
-  Test-Condition 'integrate: the preview shows the route file, that the containers stay with Portainer, the sign-in options and states; Integrate is disabled until reviewed' (
-    $ok -and $preview -match 'svc-wiki.yml' -and $preview -match 'stay with Portainer' -and $preview -match 'not-configured' -and (Js "document.querySelector('[data-action=integrate-apply]').disabled")) $preview
-  $plan = @(Calls '/api/integrations/plan')[0]
-  Test-Condition 'integrate: the plan request names the container, its web port and the host name; nothing is published unless chosen' ($plan.body.container -eq 'wiki-web-1' -and $plan.body.port -eq 3000 -and $plan.body.hostname -eq 'wiki.home.example' -and -not $plan.body.publish) ($plan | ConvertTo-Json -Compress)
-  $null = Js "document.querySelector('[data-unmanaged=wiki] .app-detail .actions input[type=checkbox]').click(); true"
-  $null = Click '[data-action=integrate-apply]'
+  $ok = Wait "location.hash.indexOf('#add/discover') === 0" 10
+  $handed = Js "localStorage.getItem('tpm.add.container') || (window.TPMPages && 'consumed')"
+  Test-Condition 'integrate: the Integrate button opens Add application > Discover for this container (one workflow, no second form)' ($ok -and ($handed -eq 'wiki-web-1' -or $handed -eq 'consumed') -and @(Calls '/api/integrations/plan' | Where-Object { $_ }).Count -eq 0) "hash ok=$ok handed=$handed"
+  # The approved integration (state of the mock), back on the Applications page.
+  $null = Js "window.__appmock.integrated = true; true"
+  Open-Page $cdp "$base/?r=$id#applications?level=intermediate"
   $ok = Wait "!!document.querySelector('[data-instance=x-0123456789ab]')" 15
   Test-Condition 'integrate: after approval the app is listed as DTC Integrated with the route it owns' ($ok -and (Js "document.querySelector('[data-instance=x-0123456789ab]').textContent") -match 'DTC Integrated' -and (Js "document.querySelector('[data-instance=x-0123456789ab]').textContent") -match 'route owned by this integration') ''
 

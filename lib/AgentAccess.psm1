@@ -144,6 +144,7 @@ function Get-AgentRoutePolicy {
     'GET /api/agent/catalog'           = 'read'
     'GET /api/agent/apps'              = 'read'
     'GET /api/agent/health'            = 'read'
+    'GET /api/agent/domain'            = 'read'
     'GET /api/agent/applications'      = 'read'
     'GET /api/agent/containers'        = 'read'
     'GET /api/agent/services'          = 'read'

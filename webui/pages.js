@@ -551,6 +551,33 @@
   };
 
   // --- Settings ------------------------------------------------------------------------------------------------------------------
+  // Networking: the primary domain new hostnames use and the default sign-in of new applications (config\setup.json).
+  function domainCard() {
+    const host = h('section', { class: 'card', id: 'settings-domain', 'aria-labelledby': 'settings-domain-title' }, h('h2', { id: 'settings-domain-title' }, 'Primary domain and default sign-in'), h('p', { class: 'muted' }, 'Loading…'));
+    const draw = (d) => {
+      const pd = d.primary || {};
+      const input = h('input', { id: 'settings-primary-domain', value: pd.source === 'local' ? '' : pd.domain || '', placeholder: arr(pd.candidates)[0] || 'example.com', spellcheck: 'false', autocomplete: 'off', list: 'settings-domain-candidates' });
+      const local = h('input', { type: 'checkbox', id: 'settings-local-only', checked: pd.source === 'local' });
+      const auth = h('select', { id: 'settings-default-auth' }, h('option', { value: '' }, `Automatic (${d.defaultAuth.source === 'setting' ? 'saved' : d.defaultAuth.value})`),
+        [['authentik', 'authentik'], ['none', 'No extra sign-in'], ['cloudflare-access', 'Cloudflare Access']].map(([v, t]) => h('option', { value: v, selected: d.defaultAuth.source === 'setting' && d.defaultAuth.value === v }, t)));
+      const save = h('button', { type: 'button', class: 'btn primary', onclick: (e) => withBusy(e.currentTarget, async () => {
+        try { draw(await api('POST', '/api/settings/domain', { primaryDomain: local.checked ? '-' : input.value.trim(), defaultAuth: auth.value })); toast('Saved. Existing hostnames are unchanged.'); } catch (x) { toast(x.message, true); }
+      }) }, 'Save');
+      const sourceText = { setting: 'saved in Settings', cloudflare: 'the only allowed Cloudflare domain', local: 'local only (no public domain)', none: arr(pd.candidates).length > 1 ? 'not chosen yet: several Cloudflare domains are allowed, choose one' : 'not set' }[pd.source] || '';
+      fill(host, h('h2', { id: 'settings-domain-title' }, 'Primary domain and default sign-in'),
+        h('p', { class: 'muted small' }, 'New applications get a subdomain of this domain (for example app.', h('span', { class: 'mono' }, pd.domain || 'example.com'), '). ', d.note),
+        pd.needsChoice ? h('div', { class: 'callout warn' }, h('p', null, 'Choose the primary domain once so new hostnames can be suggested.')) : null,
+        kv([['Primary domain now', pd.domain || '(none)'], ['Where it comes from', sourceText]]),
+        h('datalist', { id: 'settings-domain-candidates' }, arr(pd.candidates).map((c) => h('option', { value: c }))),
+        field({ id: 'settings-primary-domain', label: 'Primary domain', control: input, hint: arr(pd.candidates).length ? `Allowed Cloudflare domains: ${arr(pd.candidates).join(', ')}` : 'Any domain you own; leave empty to use the only Cloudflare domain.' }),
+        h('label', { class: 'check' }, local, h('span', null, 'Local only: this deployment has no public domain')),
+        field({ id: 'settings-default-auth', label: 'Default sign-in for new applications', control: auth, hint: d.identityReady ? 'authentik is ready.' : 'authentik is not ready: Automatic means no extra sign-in.' }),
+        h('div', { class: 'actions' }, save));
+    };
+    api('GET', '/api/settings/domain').then(draw).catch((e) => fill(host, h('h2', { id: 'settings-domain-title' }, 'Primary domain and default sign-in'), h('div', { class: 'callout err' }, h('p', null, e.message))));
+    return host;
+  }
+
   P.settings = async (main, ctx) => {
     const s = ctx.state;
     if (!s.setup) await ctx.refresh();
@@ -566,6 +593,7 @@
       h('section', { class: 'card', 'data-help-host': '' }, h('div', { class: 'card-head' }, h('h2', null, 'Detail level'), help('detail-levels', 'Detail levels')), levels,
         h('p', { class: 'muted small' }, 'Changes only what is shown. It never changes what is allowed, how changes are validated, or anything on the server.')),
       h('section', { class: 'card' }, h('h2', null, 'Theme'), themes),
+      setup.installed ? domainCard() : null,
       h('section', { class: 'card' }, h('h2', null, 'This instance'), kv([
         ['Install folder', setup.installPath], ['Program folder', setup.sourcePath, 'intermediate'], ['Instance', v.STACK_NAME], ['Installed', setup.installed ? setup.installedAt || 'yes' : 'not yet'],
         ['Ports (127.0.0.1)', `${v.TRAEFIK_HTTP_PORT} (apps), ${v.TRAEFIK_DASHBOARD_PORT} (dashboard)`, 'intermediate'], ['Shared network', v.PROXY_NETWORK, 'advanced'],

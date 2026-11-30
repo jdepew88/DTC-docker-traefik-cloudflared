@@ -152,7 +152,8 @@
       h('div', { class: 'chips' }, arr(u.containers).map((c) => plainChip(`${c.name}${c.privateService ? ' (private)' : ''} · ${c.state}`, c.state === 'running' ? 'neutral' : 'warn'))),
       arr(u.routes).length ? h('ul', { class: 'port-list' }, arr(u.routes).map(routeLine)) : null,
       h('div', { class: 'actions' },
-        front ? h('button', { type: 'button', class: 'btn primary', 'data-action': 'integrate', onclick: () => integrateForm(u, out, proxyNet, reload) }, 'Integrate…') : null,
+        // One integration workflow: the Add application review (subdomain, sign-in, publication, reuse of an existing route).
+        front ? h('button', { type: 'button', class: 'btn primary', 'data-action': 'integrate', onclick: () => { U.store('tpm.add.container', front.container); location.hash = '#add/discover'; } }, 'Integrate…') : null,
         h('button', { type: 'button', class: 'btn', 'data-action': 'observe', onclick: (e) => withBusy(e.currentTarget, async () => {
           await api('POST', '/api/applications/observe', { container: front ? front.container : u.containers[0].name, name: u.name }); toast(`${u.name} is observed.`); reload(); }) }, 'Observe')),
       out);

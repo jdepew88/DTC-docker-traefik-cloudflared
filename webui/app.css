@@ -791,3 +791,8 @@ details.advanced > summary { cursor: pointer; font-weight: 600; }
   .app-row-head { align-items: flex-start; }
   .app-detail .table th, .app-detail .table td { padding: .4rem .5rem; }
 }
+.hostname-row .suffix { color: var(--muted); white-space: nowrap; overflow-wrap: anywhere; }
+.hostname-result { margin: .3rem 0 0; }
+.warn-text { color: var(--warn); }
+.review-summary { margin: .5rem 0 .75rem; }
+@media (max-width: 560px) { .hostname-row { flex-wrap: wrap; } .hostname-row .suffix { white-space: normal; } }

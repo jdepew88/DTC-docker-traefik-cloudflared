@@ -108,7 +108,7 @@ $allSkill += [IO.File]::ReadAllText((Join-Path $repo 'integrations\claude-code\R
 $private = @($env:USERPROFILE, $env:USERNAME, $env:COMPUTERNAME) | Where-Object { $_ -and $_.Length -ge 3 }
 $privHits = @($private | Where-Object { $allSkill -match ('(?i)(^|[^A-Za-z0-9])' + [regex]::Escape($_) + '([^A-Za-z0-9]|$)') })
 $domains = @([regex]::Matches($allSkill, '(?i)\b[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|net|org|io|dev|app|de|uk|cloud)\b') | ForEach-Object { $_.Value.ToLowerInvariant() } | Select-Object -Unique |
-    Where-Object { $_ -notmatch '(^|\.)example\.(com|net|org)$' -and $_ -notin 'github.com', 'hub.docker.com', 'docker.io', 'ghcr.io', 'quay.io', 'lscr.io', 'api.cloudflare.com', 'claude.com', 'raw.githubusercontent.com', 'dtc.example.com' })
+    Where-Object { $_ -notmatch '(^|\.)example\.(com|net|org)$' -and $_ -notin 'github.com', 'hub.docker.com', 'docker.io', 'ghcr.io', 'quay.io', 'lscr.io', 'linuxserver.io', 'docs.linuxserver.io', 'api.cloudflare.com', 'claude.com', 'raw.githubusercontent.com', 'dtc.example.com' })
 $mails = @([regex]::Matches($allSkill, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}') | ForEach-Object { $_.Value } | Where-Object { $_ -notmatch '@example\.(com|net|org|test)$' })
 Test-Condition 'skill and installer: no private paths, account or machine names; only example domains and e-mail addresses' (-not $privHits.Count -and -not $domains.Count -and -not $mails.Count) "private=$($privHits.Count) domains=$($domains -join ',') mails=$($mails -join ',')"
 

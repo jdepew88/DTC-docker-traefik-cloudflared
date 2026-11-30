@@ -155,7 +155,8 @@ function New-OnboardingReview {
   return [ordered]@{ source = $Source; name = $Name; hostname = $Hostname; route = $RouteName
     existing = $Existing; creates = @($Creates); modifies = @($Modifies); untouched = @($Untouched); ownership = $Ownership; connectivity = $Connectivity
     storage = @($Storage); initialization = $Initialization; authentication = $Authentication; publication = $Publication
-    warnings = @($Warnings | Where-Object { $_ }); blockers = @($Blockers | Where-Object { $_ }); rollback = @($Rollback) }
+    warnings = @($Warnings | Where-Object { $_ }); blockers = @($Blockers | Where-Object { $_ }); rollback = @($Rollback)
+    mode = 'add'; existingIntegration = $null; reuses = @(); diagnostics = @(); network = $null; upToDate = $false }
 }
 
 # Pure: the completion summary's health words. Distinguishes availability (backend), initialization, routing and

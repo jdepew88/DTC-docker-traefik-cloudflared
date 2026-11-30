@@ -35,7 +35,7 @@ param(
   # drafts and plans
   [string]$Draft, [string]$App, [string]$Service, [int]$Port = 0, [ValidateSet('http', 'https')][string]$Protocol = 'http',
   [ValidateSet('', 'local', 'lan', 'public')][string]$Access = '', [ValidateSet('', 'authentik', 'cloudflare-access', 'native', 'none')][string]$Auth = '',
-  [string]$Hostname, [string]$Project, [string[]]$Acknowledge = @(), [string[]]$Setting = @(), [switch]$AnotherInstance, [string]$InstanceLabel,
+  [string]$Hostname, [string]$Subdomain, [string]$Project, [string[]]$Acknowledge = @(), [string[]]$Setting = @(), [switch]$AnotherInstance, [string]$InstanceLabel,
   # integrations
   [string]$Container, [string]$RouteName, [switch]$Publish,
   # approvals, operations
@@ -172,6 +172,8 @@ DTC agent client (Claude Code). Commands:
   resolve -Query <name|image|link>         classify and match the catalog, installed apps, containers, drafts (no download)
   catalog | apps | applications | containers | services | drafts
   claims -Hostname <host>                  who already serves a host name
+  health                                   core infrastructure, optional subsystems and application states (stopped is normal)
+  domain                                   the primary domain new hostnames use (-Subdomain app -> app.<primary domain>) and the default sign-in
   import -Url <link>                       LinuxServer.io / Docker Hub / GitHub / ghcr / quay / lscr / Unraid XML / awesome-selfhosted
   repositories                             external repository sources, their capabilities and the LinuxServer.io cache state
   linuxserver [-Query <text>]              search the cached LinuxServer.io index (no download, no install)
@@ -182,7 +184,8 @@ DTC agent client (Claude Code). Commands:
   draft -Draft <id>  |  set-web -Draft <id> -Service <s> -Port <n> [-Protocol http|https]
   plan -Draft <id> | -App <id>  -Access local|lan|public [-Auth authentik|cloudflare-access|native|none] [-Hostname h]
        [-Project p] [-Acknowledge id,...] [-Setting id=value ...] [-AnotherInstance] [-InstanceLabel l] [-Full]
-  plan-integration -Container <name> -Port <n> [-Protocol] -Hostname <h> [-RouteName r] [-Publish]
+  plan-integration -Container <name> -Port <n> [-Protocol] -Subdomain <s> | -Hostname <h> [-Auth authentik|none|cloudflare-access] [-RouteName r] [-Publish]
+                                           an existing route of the same application is updated (mode update), never duplicated
   plan-rollback -Operation <id> [-DeleteData]
   request-approval -Plan <planId> -Digest <digest>
   approval -Request <id>  |  wait-approval -Request <id> [-WaitSeconds 900]
@@ -199,6 +202,8 @@ DTC agent client (Claude Code). Commands:
     Write-Json $d
   }
   'apps' { Write-Json (Invoke-DtcOk GET '/api/agent/apps') }
+  'health' { Write-Json (Invoke-DtcOk GET '/api/agent/health') }
+  'domain' { Write-Json (Invoke-DtcOk GET '/api/agent/domain') }
   'applications' { Write-Json (Invoke-DtcOk GET '/api/agent/applications') }
   'containers' { Write-Json (Invoke-DtcOk GET '/api/agent/containers') }
   'services' { Write-Json (Invoke-DtcOk GET '/api/agent/services') }
@@ -228,7 +233,7 @@ DTC agent client (Claude Code). Commands:
     Need '-Access' $Access
     $b = [ordered]@{ access = $Access }
     if ($Draft) { $b.draftId = $Draft } else { $b.appId = $App }
-    if ($Auth) { $b.auth = $Auth }; if ($Hostname) { $b.hostname = $Hostname }; if ($Project) { $b.project = $Project }
+    if ($Auth) { $b.auth = $Auth }; if ($Subdomain) { $b.subdomain = $Subdomain } elseif ($Hostname) { $b.hostname = $Hostname }; if ($Project) { $b.project = $Project }
     $acks = @($Acknowledge | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
     if ($acks.Count) { $b.acknowledge = $acks }
     if ($AnotherInstance) { $b.anotherInstance = $true }; if ($InstanceLabel) { $b.instanceLabel = $InstanceLabel }
@@ -236,11 +241,13 @@ DTC agent client (Claude Code). Commands:
     Write-Json (Get-PlanView (Invoke-DtcOk POST '/api/agent/plan' $b 300))
   }
   'plan-integration' {
-    Need '-Container' $Container; Need '-Port' $Port; Need '-Hostname' $Hostname
-    $b = [ordered]@{ container = $Container; port = $Port; protocol = $Protocol; hostname = $Hostname; publish = [bool]$Publish }
+    Need '-Container' $Container; Need '-Port' $Port; if (-not $Subdomain) { Need '-Hostname or -Subdomain' $Hostname }
+    $b = [ordered]@{ container = $Container; port = $Port; protocol = $Protocol; publish = [bool]$Publish }
+    if ($Subdomain) { $b.subdomain = $Subdomain } else { $b.hostname = $Hostname }
+    if ($Auth) { $b.auth = $Auth }
     if ($RouteName) { $b.name = $RouteName }
     $r = Invoke-DtcOk POST '/api/agent/integration/plan' $b 300
-    if ($Full) { Write-Json $r } else { Write-Json ([ordered]@{ canApply = $r.canApply; container = $r.container; route = $r.route; hostname = $r.hostname; backendUrl = $r.backendUrl; ownership = $r.ownership; warnings = $r.warnings; needsBackendAck = $r.needsBackendAck; agent = $r.agent }) }
+    if ($Full) { Write-Json $r } else { Write-Json ([ordered]@{ canApply = $r.canApply; container = $r.container; route = $r.route; hostname = $r.hostname; backendUrl = $r.backendUrl; ownership = $r.ownership; warnings = $r.warnings; needsBackendAck = $r.needsBackendAck; mode = $r.mode; existingIntegration = $r.existingIntegration; diagnostics = $r.diagnostics; agent = $r.agent }) }
   }
   'plan-rollback' { Need '-Operation' $Operation; Write-Json (Invoke-DtcOk POST '/api/agent/rollback/plan' @{ operationId = $Operation; deleteData = [bool]$DeleteData }) }
   'request-approval' { Need '-Plan' $Plan; Need '-Digest' $Digest; Write-Json (Invoke-DtcOk POST '/api/agent/approval/request' @{ planId = $Plan; digest = $Digest }) }

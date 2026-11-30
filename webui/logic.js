@@ -729,6 +729,32 @@
     return { tone: 'ok', text: a.windowless ? 'On (silent, waits for Docker Desktop)' : 'On (waits for Docker Desktop; a console may flash briefly)' };
   }
 
+  // --- Hostname input (lib\IntegrationModel.psm1 Resolve-HostnameInput: the server checks the same rules) -----------------
+  const HOSTNAME_INPUT_RE = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+  const DNS_LABEL_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+  function suggestSubdomain(name) { return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-+/g, '-').replace(/^-+|-+$/g, '').slice(0, 63).replace(/-+$/, ''); }
+  // Pure: what was typed (subdomain or full hostname) -> { ok, hostname, subdomain, error }. A pasted full hostname under
+  // the primary domain becomes its subdomain; another domain only with allowFull (Advanced / Expert).
+  function resolveHostnameInput(text, primary, allowFull) {
+    let t = String(text || '').trim().toLowerCase().replace(/\s+/g, '').replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/\.$/, '');
+    const d = String(primary || '').trim().toLowerCase().replace(/^\./, '');
+    const out = { ok: false, hostname: '', subdomain: '', error: '' };
+    if (!t) { out.error = 'Enter a subdomain, for example app.'; return out; }
+    if (d && t === d) { out.error = `Enter a name in front of ${d}, for example app.${d}.`; return out; }
+    if (d && t.endsWith(`.${d}`)) { t = t.slice(0, -(d.length + 1)); while (t.endsWith(`.${d}`)) t = t.slice(0, -(d.length + 1)); }
+    else if (t.includes('.')) {
+      if (!d || allowFull) { if (!HOSTNAME_INPUT_RE.test(t)) { out.error = `'${t}' is not a valid hostname.`; return out; } return { ok: true, hostname: t, subdomain: '', error: '' }; }
+      out.error = `${t} is not under ${d}. Enter only the subdomain, or switch to Advanced to use another domain.`; return out;
+    }
+    if (!d) { out.error = 'No primary domain is set: enter the full hostname or set a primary domain in Settings.'; return out; }
+    for (const label of t.split('.')) { if (!DNS_LABEL_RE.test(label)) { out.error = `'${label}' is not a valid DNS label: letters, digits and dashes, not starting or ending with a dash.`; return out; } }
+    const h = `${t}.${d}`;
+    if (!HOSTNAME_INPUT_RE.test(h)) { out.error = `${h} is too long or not a valid hostname.`; return out; }
+    return { ok: true, hostname: h, subdomain: t, error: '' };
+  }
+  const DIAG_TONE = { error: 'err', warning: 'warn', info: 'neutral' };
+  function diagnosticTone(d) { return DIAG_TONE[(d && d.severity) || 'info'] || 'neutral'; }
+
   // --- Health layers (GET /api/health, lib\AppStatus.psm1) -----------------------------------------------------------
   // Core infrastructure decides the deployment status; applications have their own overview where stopped is neutral.
   const APP_FILTERS = [
@@ -791,5 +817,6 @@
     STATUS, statusFromReview, worstStatus,
     formatBytes, splitEmails, isEmail,
     APP_FILTERS, APP_KIND_LABELS, PREFERENCE_LABELS, filterApps, appFilterCounts, appControls, coreHeadline, pathAvailabilityText,
+    suggestSubdomain, resolveHostnameInput, diagnosticTone,
   };
 });
