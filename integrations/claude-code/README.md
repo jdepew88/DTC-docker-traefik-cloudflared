@@ -67,7 +67,7 @@ or Projects.
 /dtc install Mealie and publish it at recipes.example.com
 /dtc install Apache Guacamole at remote.example.com, protect with authentik
 /dtc install https://github.com/example/project
-/dtc inspect the existing Orchestra container and propose an integrated route
+/dtc inspect the existing Recipes container and propose an integrated route
 ```
 
 What happens:

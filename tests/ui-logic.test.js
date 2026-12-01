@@ -613,15 +613,15 @@ test('explorer: an application hop with only stopped (not checked) applications 
 });
 
 test('hostname input: subdomain + primary domain, pasted full hostnames, no doubled suffix, invalid labels', () => {
-  assert.deepStrictEqual(L.resolveHostnameInput('orchestra', 'example.com'), { ok: true, hostname: 'orchestra.example.com', subdomain: 'orchestra', error: '' });
-  assert.strictEqual(L.resolveHostnameInput(' Orchestra.Example.com ', 'example.com').subdomain, 'orchestra');
+  assert.deepStrictEqual(L.resolveHostnameInput('recipes', 'example.com'), { ok: true, hostname: 'recipes.example.com', subdomain: 'recipes', error: '' });
+  assert.strictEqual(L.resolveHostnameInput(' Recipes.Example.com ', 'example.com').subdomain, 'recipes');
   assert.strictEqual(L.resolveHostnameInput('https://app.example.com/x', 'example.com').hostname, 'app.example.com');
   assert.strictEqual(L.resolveHostnameInput('app.example.com.example.com', 'example.com').hostname, 'app.example.com');
   assert.ok(!L.resolveHostnameInput('app.other.net', 'example.com').ok, 'another domain needs Advanced');
   assert.strictEqual(L.resolveHostnameInput('app.other.net', 'example.com', true).hostname, 'app.other.net');
   for (const bad of ['-app', 'app-', 'a_b', 'example.com', '', 'a'.repeat(64)]) assert.ok(!L.resolveHostnameInput(bad, 'example.com').ok, bad);
   assert.match(L.resolveHostnameInput('app', '').error, /primary domain/);
-  assert.strictEqual(L.suggestSubdomain('Orchestra Workshop'), 'orchestra-workshop');
+  assert.strictEqual(L.suggestSubdomain('Recipe Workshop'), 'recipe-workshop');
   assert.strictEqual(L.diagnosticTone({ severity: 'warning' }), 'warn');
   assert.strictEqual(L.diagnosticTone({ severity: 'info' }), 'neutral');
 });

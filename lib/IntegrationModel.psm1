@@ -46,7 +46,7 @@ function Get-DefaultAuthPreference([string]$Setting = '', [bool]$IdentityReady =
 
 # --- Hostname input -----------------------------------------------------------------------------------------------------
 
-# Pure: a subdomain friendly name from an application name ("Orchestra Workshop" -> "orchestra-workshop").
+# Pure: a subdomain friendly name from an application name ("Recipe Workshop" -> "recipe-workshop").
 function ConvertTo-SubdomainSuggestion([string]$Name) {
   $s = ([string]$Name).ToLowerInvariant() -replace '[^a-z0-9]+', '-' -replace '-+', '-'
   $s = $s.Trim('-')

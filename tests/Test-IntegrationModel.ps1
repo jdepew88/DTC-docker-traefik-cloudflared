@@ -9,7 +9,7 @@
   Part 1 (no Docker): pure model, plus the setup.json round trip of the new settings.
   Part 2 (Docker, unless -SkipDocker; nothing is downloaded): a throwaway manager instance (never started) with a
   disposable Compose application that publishes a Windows port, and a legacy route to that port (the shape of the
-  Orchestra Workshop route): the review recognizes the same application and updates the route in place (no second
+  Recipe Workshop route): the review recognizes the same application and updates the route in place (no second
   router, no file removal); an unrelated owner is a conflict; two legacy records need a choice; applying the update
   keeps the route name and hostname; previewing again is "already up to date" and nothing is written by a preview;
   the domain settings persist across a manager restart; network membership comes from the live container (attached now,
@@ -64,29 +64,29 @@ try {
 $da = Get-DefaultAuthPreference '' $true; $db = Get-DefaultAuthPreference '' $false; $dc = Get-DefaultAuthPreference 'none' $true
 Test-Condition 'default sign-in: authentik when ready, none otherwise, a saved choice wins (not hard-coded)' ($da.value -eq 'authentik' -and $db.value -eq 'none' -and $dc.value -eq 'none' -and $dc.source -eq 'setting') ''
 # 2 / 3 / 4. Subdomain input.
-$r2 = Resolve-HostnameInput 'orchestra' 'example.com'
-$s2 = ConvertTo-SubdomainSuggestion 'Orchestra Workshop'
-Test-Condition '2. a subdomain gets the primary domain; a suggestion comes from the friendly name' ($r2.ok -and $r2.hostname -eq 'orchestra.example.com' -and $s2 -eq 'orchestra-workshop') "$($r2.hostname) $s2"
-$r3 = Resolve-HostnameInput ' Orchestra.Example.com ' 'example.com'
-$r3b = Resolve-HostnameInput 'https://orchestra.example.com/' 'example.com'
-$r3c = Resolve-HostnameInput 'orchestra.example.com.example.com' 'example.com'
+$r2 = Resolve-HostnameInput 'recipes' 'example.com'
+$s2 = ConvertTo-SubdomainSuggestion 'Recipe Workshop'
+Test-Condition '2. a subdomain gets the primary domain; a suggestion comes from the friendly name' ($r2.ok -and $r2.hostname -eq 'recipes.example.com' -and $s2 -eq 'recipe-workshop') "$($r2.hostname) $s2"
+$r3 = Resolve-HostnameInput ' Recipes.Example.com ' 'example.com'
+$r3b = Resolve-HostnameInput 'https://recipes.example.com/' 'example.com'
+$r3c = Resolve-HostnameInput 'recipes.example.com.example.com' 'example.com'
 $r3d = Resolve-HostnameInput 'app.other.net' 'example.com'
 $r3e = Resolve-HostnameInput 'app.other.net' 'example.com' -AllowFull
-Test-Condition '3. a pasted full hostname under the primary domain is normalized; the suffix is never doubled; another domain needs Advanced' ($r3.hostname -eq 'orchestra.example.com' -and $r3.subdomain -eq 'orchestra' -and $r3b.hostname -eq 'orchestra.example.com' -and $r3c.hostname -eq 'orchestra.example.com' -and -not $r3d.ok -and $r3e.ok -and $r3e.hostname -eq 'app.other.net') "$($r3c.hostname) $($r3d.error)"
+Test-Condition '3. a pasted full hostname under the primary domain is normalized; the suffix is never doubled; another domain needs Advanced' ($r3.hostname -eq 'recipes.example.com' -and $r3.subdomain -eq 'recipes' -and $r3b.hostname -eq 'recipes.example.com' -and $r3c.hostname -eq 'recipes.example.com' -and -not $r3d.ok -and $r3e.ok -and $r3e.hostname -eq 'app.other.net') "$($r3c.hostname) $($r3d.error)"
 $bad = @(foreach ($x in '-app', 'app-', 'a_b', 'ü', ('a' * 64), 'example.com', '') { $r = Resolve-HostnameInput $x 'example.com'; if ($r.ok) { $x } })
 $r4 = Resolve-HostnameInput 'app' ''
 Test-Condition '4. invalid subdomains are refused (leading/trailing dash, underscore, non-ASCII, 64 characters, the bare domain, empty); no primary domain needs a full hostname' ($bad.Count -eq 0 -and -not $r4.ok -and $r4.error -match 'primary domain') ($bad -join ', ')
-# 7. Duplicate warnings: the issues of the real Orchestra preview (scoped and merged).
+# 7. Duplicate warnings: the issues of a real production preview (scoped and merged).
 $issues = @(
   [pscustomobject]@{ Level = 'Warning'; Service = 'authentik'; Field = 'cloudflare.access'; Message = 'x' }, [pscustomobject]@{ Level = 'Warning'; Service = 'dispatcharr'; Field = 'cloudflare.access'; Message = 'x' },
-  [pscustomobject]@{ Level = 'Error'; Service = 'orchestra'; Field = 'hostnames'; Message = "orchestra.example.com is already routed by service 'orchestra-workshop'." },
-  [pscustomobject]@{ Level = 'Warning'; Service = 'orchestra'; Field = 'cloudflare.access'; Message = 'x' }, [pscustomobject]@{ Level = 'Warning'; Service = 'unifi'; Field = 'target.tlsSkipVerify'; Message = 'Certificate verification to the backend is disabled' },
+  [pscustomobject]@{ Level = 'Error'; Service = 'recipes'; Field = 'hostnames'; Message = "recipes.example.com is already routed by service 'recipe-workshop'." },
+  [pscustomobject]@{ Level = 'Warning'; Service = 'recipes'; Field = 'cloudflare.access'; Message = 'x' }, [pscustomobject]@{ Level = 'Warning'; Service = 'unifi'; Field = 'target.tlsSkipVerify'; Message = 'Certificate verification to the backend is disabled' },
   [pscustomobject]@{ Level = 'Warning'; Service = 'unifi'; Field = 'cloudflare.access'; Message = 'x' },
-  [pscustomobject]@{ Level = 'Error'; Service = 'orchestra-workshop'; Field = 'hostnames'; Message = "orchestra.example.com is already routed by service 'orchestra'." },
-  [pscustomobject]@{ Level = 'Warning'; Service = 'orchestra-workshop'; Field = 'cloudflare.access'; Message = 'x' })
-$g = Get-ChangeDiagnostics $issues @('orchestra-workshop') @('orchestra.example.com')
+  [pscustomobject]@{ Level = 'Error'; Service = 'recipe-workshop'; Field = 'hostnames'; Message = "recipes.example.com is already routed by service 'recipes'." },
+  [pscustomobject]@{ Level = 'Warning'; Service = 'recipe-workshop'; Field = 'cloudflare.access'; Message = 'x' })
+$g = Get-ChangeDiagnostics $issues @('recipe-workshop') @('recipes.example.com')
 $ids = @($g.diagnostics | ForEach-Object { "$($_.id)|$($_.subject)" })
-Test-Condition '7. duplicate findings are consolidated: one conflict (both directions merged), one publication warning, nothing from unrelated services (no unifi certificate warning)' ($ids.Count -eq 2 -and $ids -contains 'hostname.conflict|orchestra.example.com' -and $ids -contains 'publication.unauthenticated|orchestra.example.com' -and $g.unrelated -eq 5 -and @($g.diagnostics | Where-Object { $_.id -eq 'hostname.conflict' })[0].count -eq 2) ($ids -join ', ')
+Test-Condition '7. duplicate findings are consolidated: one conflict (both directions merged), one publication warning, nothing from unrelated services (no unifi certificate warning)' ($ids.Count -eq 2 -and $ids -contains 'hostname.conflict|recipes.example.com' -and $ids -contains 'publication.unauthenticated|recipes.example.com' -and $g.unrelated -eq 5 -and @($g.diagnostics | Where-Object { $_.id -eq 'hostname.conflict' })[0].count -eq 2) ($ids -join ', ')
 Test-Condition '7. diagnostics have a stable id, severity, subject, message and resolution; details of every stage are kept' (@($g.diagnostics | Where-Object { -not ($_.id -and $_.severity -and $_.subject -and $_.message) }).Count -eq 0 -and @(@($g.diagnostics | Where-Object { $_.id -eq 'hostname.conflict' })[0].details).Count -eq 2 -and @($g.diagnostics)[0].severity -eq 'error') ''
 # 8 / 9 / 10. Complete authentication picture.
 $a8 = Get-PublicationDiagnostic $true 'authentik' 'unknown' 'x.example.com'
@@ -98,20 +98,20 @@ Test-Condition '8/9. published behind authentik or Cloudflare Access: no public-
 Test-Condition '10. published without sign-in: one clear warning; a declared native login is a note (not verified); local only: nothing' ($a10.id -eq 'publication.unauthenticated' -and $a10.severity -eq 'warning' -and $a10.message -match 'without verified authentication' -and $a10b.severity -eq 'info' -and $a10b.message -match 'not verified' -and $null -eq $aL) ''
 # 11 / 12 / 13. Ownership.
 $app = [ordered]@{ containers = @('orch-web-1'); publishedPorts = @(4174) }
-$legacy = [pscustomobject]@{ name = 'orchestra'; hostnames = @('orchestra.example.com'); pathPrefix = ''; description = 'Orchestra Workshop'; target = [pscustomobject]@{ type = 'host'; host = 'host.docker.internal'; port = 4174 } }
-$other = [pscustomobject]@{ name = 'blog'; hostnames = @('orchestra.example.com'); pathPrefix = ''; description = ''; target = [pscustomobject]@{ type = 'docker'; host = 'ghost'; port = 2368 } }
-$dup = [pscustomobject]@{ name = 'orchestra-2'; hostnames = @('orchestra.example.com'); pathPrefix = ''; description = ''; target = [pscustomobject]@{ type = 'docker'; host = 'orch-web-1'; port = 80 } }
-$o11 = Find-HostnameOwnership @($legacy) 'orchestra.example.com' '' $app
-$o12 = Find-HostnameOwnership @($other) 'orchestra.example.com' '' $app
-$o13 = Find-HostnameOwnership @($legacy, $dup) 'orchestra.example.com' '' $app
+$legacy = [pscustomobject]@{ name = 'recipes'; hostnames = @('recipes.example.com'); pathPrefix = ''; description = 'Recipe Workshop'; target = [pscustomobject]@{ type = 'host'; host = 'host.docker.internal'; port = 4174 } }
+$other = [pscustomobject]@{ name = 'blog'; hostnames = @('recipes.example.com'); pathPrefix = ''; description = ''; target = [pscustomobject]@{ type = 'docker'; host = 'ghost'; port = 2368 } }
+$dup = [pscustomobject]@{ name = 'recipes-2'; hostnames = @('recipes.example.com'); pathPrefix = ''; description = ''; target = [pscustomobject]@{ type = 'docker'; host = 'orch-web-1'; port = 80 } }
+$o11 = Find-HostnameOwnership @($legacy) 'recipes.example.com' '' $app
+$o12 = Find-HostnameOwnership @($other) 'recipes.example.com' '' $app
+$o13 = Find-HostnameOwnership @($legacy, $dup) 'recipes.example.com' '' $app
 $o0 = Find-HostnameOwnership @($legacy) 'new.example.com' '' $app
-Test-Condition '11. a route to a Windows port the application publishes is the same application (update it)' ($o11.kind -eq 'same-app' -and $o11.sameApp[0].name -eq 'orchestra' -and $o11.reason -match 'Update that route') ($o11 | ConvertTo-Json -Depth 3 -Compress)
+Test-Condition '11. a route to a Windows port the application publishes is the same application (update it)' ($o11.kind -eq 'same-app' -and $o11.sameApp[0].name -eq 'recipes' -and $o11.reason -match 'Update that route') ($o11 | ConvertTo-Json -Depth 3 -Compress)
 Test-Condition '12. a route to something else is a genuine conflict' ($o12.kind -eq 'conflict' -and $o12.reason -match 'blog') $o12.kind
 Test-Condition '13. two records of the same application need a choice (duplicates); a new hostname has no owner' ($o13.kind -eq 'duplicates' -and @($o13.sameApp).Count -eq 2 -and $o0.kind -eq 'none') $o13.kind
-$owned = [pscustomobject]@{ name = 'orchestra'; hostnames = @('orchestra.example.com'); pathPrefix = ''; description = ''; owner = [pscustomobject]@{ kind = 'integration'; instanceId = 'x-aaaaaaaaaaaa' }; target = [pscustomobject]@{ type = 'docker'; host = 'orch-web-1'; port = 80 } }
+$owned = [pscustomobject]@{ name = 'recipes'; hostnames = @('recipes.example.com'); pathPrefix = ''; description = ''; owner = [pscustomobject]@{ kind = 'integration'; instanceId = 'x-aaaaaaaaaaaa' }; target = [pscustomobject]@{ type = 'docker'; host = 'orch-web-1'; port = 80 } }
 $descOnly = [pscustomobject]@{ name = 'grafana'; hostnames = @('grafana.example.com'); pathPrefix = ''; description = 'Dashboards for orch-web-1 metrics'; target = [pscustomobject]@{ type = 'docker'; host = 'grafana'; port = 3000 } }
-$oOwned = Find-HostnameOwnership @($owned) 'orchestra.example.com' '' ([ordered]@{ containers = @('orch-web-1'); publishedPorts = @(); ownerInstanceId = 'x-bbbbbbbbbbbb' })
-$oSelf = Find-HostnameOwnership @($owned) 'orchestra.example.com' '' ([ordered]@{ containers = @('orch-web-1'); publishedPorts = @(); ownerInstanceId = 'x-aaaaaaaaaaaa' })
+$oOwned = Find-HostnameOwnership @($owned) 'recipes.example.com' '' ([ordered]@{ containers = @('orch-web-1'); publishedPorts = @(); ownerInstanceId = 'x-bbbbbbbbbbbb' })
+$oSelf = Find-HostnameOwnership @($owned) 'recipes.example.com' '' ([ordered]@{ containers = @('orch-web-1'); publishedPorts = @(); ownerInstanceId = 'x-aaaaaaaaaaaa' })
 $oDesc = Find-HostnameOwnership @($descOnly) 'grafana.example.com' '' $app
 Test-Condition 'ownership (review): a route owned by another instance is a conflict; the same owner may update it; a description alone is never evidence' ($oOwned.kind -eq 'conflict' -and $oSelf.kind -eq 'same-app' -and $oDesc.kind -eq 'conflict') "$($oOwned.kind) $($oSelf.kind) $($oDesc.kind)"
 # 18. Network membership.
@@ -165,7 +165,7 @@ services:
 "@)
       $up = Invoke-Docker compose --project-directory $dir -f (Join-Path $dir 'compose.yaml') up -d
       if ($up.ExitCode -ne 0) { throw "compose up: $(@($up.Output) -join ' ')" }
-      # Attached by hand, not declared in its Compose file (the Orchestra situation).
+      # Attached by hand, not declared in its Compose file (a container attached to the shared network by hand).
       $null = Invoke-Docker network connect $net "$fx-web-1"
       # No displayName, like most routes written before 1.5.0 (review finding: update mode must not need one).
       $legacySvc = [ordered]@{ name = 'fixture'; description = "Fixture (container $fx-web-1, Windows port $hostPort)"; enabled = $true; hostnames = @('fixture.example.com'); pathPrefix = ''; stripPrefix = $false
@@ -184,7 +184,7 @@ services:
       $R = $pv.Data
       Test-Condition '11/14. same application: the review updates the existing route (name, hostname) and moves the backend to the container' ($pv.Status -eq 200 -and $R.mode -eq 'update' -and $R.route -eq 'fixture' -and $R.hostname -eq 'fixture.example.com' -and $R.existingIntegration.previousBackend -eq "http://host.docker.internal:$hostPort" -and $R.existingIntegration.proposedBackend -eq "http://$fx-web-1:80") ($pv.Body.Substring(0, [Math]::Min(700, $pv.Body.Length)))
       $chg = @($R.traefik.changes)
-      # (The fixture's route file was never generated, so it is written now; production updates it in place - see the read-only Orchestra preview.)
+      # (The fixture's route file was never generated, so it is written now; production updates it in place - see the read-only production preview.)
       Test-Condition '11. no second router and no file removal: only svc-fixture.yml is written' (@($chg | Where-Object { $_.action -eq 'remove' }).Count -eq 0 -and @($chg | Where-Object { $_.file -match 'svc-fixture\.yml' }).Count -eq 1 -and @($chg | Where-Object { $_.file -notmatch 'svc-fixture\.yml' }).Count -eq 0) (($chg | ForEach-Object { "$($_.action) $($_.file)" }) -join '; ')
       Test-Condition '18. live network: attached by hand and not declared in Compose is reported once, not "not attached"' ($R.network.state -eq 'attached-manually' -and @($R.diagnostics | Where-Object { $_.id -eq 'network.attached-manually' }).Count -eq 1 -and -not @($R.blockers | Where-Object { $_ -match 'not on the shared network' }).Count) "$($R.network.state)"
       $dupIds = @($R.diagnostics | Group-Object { "$($_.id)|$($_.subject)" } | Where-Object { $_.Count -gt 1 })

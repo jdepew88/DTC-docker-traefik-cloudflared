@@ -141,9 +141,9 @@ $s15b = Get-ExternalRuntimeState ([ordered]@{ performed = $true; ok = $true; det
 Test-Condition '14. external unavailable: its own state (bucket external, not a problem), an alert only when marked Always running' ($s14.key -eq 'external-unavailable' -and (Get-ApplicationBucket $s14) -eq 'external' -and -not $s14.alert -and $s14b.alert -and (Get-ApplicationBucket $s14b) -eq 'problem') ''
 Test-Condition '15. external not checked / available' ($s15.key -eq 'external-not-checked' -and $s15.tone -eq 'neutral' -and $s15b.key -eq 'external-available') "$($s15.key) $($s15b.key)"
 # 16. authentik unavailable while protected routes exist.
-$sub = @(Get-SubsystemStates ([ordered]@{ protectedRoutes = @('notflix', 'photos'); identity = [ordered]@{ server = [ordered]@{ name = 'authentik-server'; state = 'exited'; health = ''; onProxyNetwork = $false } } }))
+$sub = @(Get-SubsystemStates ([ordered]@{ protectedRoutes = @('media', 'photos'); identity = [ordered]@{ server = [ordered]@{ name = 'authentik-server'; state = 'exited'; health = ''; onProxyNetwork = $false } } }))
 $sum16 = Get-HealthSummary (Get-CoreInfrastructureState (New-CoreFacts)) $sub @()
-Test-Condition '16. authentik down with protected routes: the subsystem fails and names the affected routes; the core stays healthy' ($sub[0].state -eq 'failed' -and $sub[0].impact -match 'notflix, photos' -and $sum16.infrastructure.state -eq 'ok' -and $sum16.subsystems.state -eq 'warning' -and @($sum16.notes).Count -eq 1) ($sub | ConvertTo-Json -Depth 4 -Compress)
+Test-Condition '16. authentik down with protected routes: the subsystem fails and names the affected routes; the core stays healthy' ($sub[0].state -eq 'failed' -and $sub[0].impact -match 'media, photos' -and $sum16.infrastructure.state -eq 'ok' -and $sum16.subsystems.state -eq 'warning' -and @($sum16.notes).Count -eq 1) ($sub | ConvertTo-Json -Depth 4 -Compress)
 $sub16b = @(Get-SubsystemStates ([ordered]@{ protectedRoutes = @(); identity = [ordered]@{ server = [ordered]@{ name = 'authentik-server'; state = 'exited'; health = ''; onProxyNetwork = $true } } }))
 Test-Condition '16. authentik stopped with no protected route is only a warning' ($sub16b[0].state -eq 'warning') $sub16b[0].state
 # 17 (model). Multi-container aggregation.

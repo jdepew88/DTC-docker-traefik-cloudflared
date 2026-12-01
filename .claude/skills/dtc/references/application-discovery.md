@@ -96,7 +96,7 @@ settings, then `import -Url <link>` and continue with the draft.
 match: prefer the catalog). `import -Url <link>`; if the draft says `build:` only or has no deployable service,
 report that instead of improvising a Dockerfile build.
 
-**"Inspect the existing Orchestra container and propose an integrated route."** `resolve -Query orchestra` and
+**"Inspect the existing Recipe Workshop container and propose an integrated route."** `resolve -Query recipes` and
 `containers`: find the container, its image, Compose project, networks and exposed ports. `plan-integration
 -Container <name> -Port <web port> -Hostname <host>`: DTC creates only a route it owns (DTC Integrated); the
 container and its Compose project stay with their tool. If it is not on the proxy network, DTC shows the lines to add

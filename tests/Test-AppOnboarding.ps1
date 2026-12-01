@@ -74,7 +74,7 @@ $h4 = Get-OnboardingHealth -ContainerState 'running' -BackendResult 'ok' -Router
 Test-Condition 'health: a stopped application is never healthy; unreachable backend, sign-in, routing and initialization problems are named separately' (
   -not $h1.healthy -and $h1.problems[0].kind -eq 'backend' -and $h1.problems[0].title -match 'stopped' -and $h2.problems[0].title -match 'unreachable' -and $h3.problems[0].kind -eq 'authentication' -and
   @($h4.problems | ForEach-Object { $_.kind }) -join ',' -eq 'routing,initialization' -and (Get-OnboardingHealth -ContainerState 'running' -BackendResult 'ok' -RouterStatus 'enabled').healthy) ''
-Test-Condition 'route names: friendly names become ids' ((ConvertTo-RouteName 'Orchestra Workshop!') -eq 'orchestra-workshop' -and (ConvertTo-RouteName '  Vite  Preview ') -eq 'vite-preview') ''
+Test-Condition 'route names: friendly names become ids' ((ConvertTo-RouteName 'Recipe Workshop!') -eq 'recipe-workshop' -and (ConvertTo-RouteName '  Vite  Preview ') -eq 'vite-preview') ''
 
 # ===== Live ===========================================================================================================
 if (-not (Get-DockerStatus).EngineRunning) { Add-Result 'SKIP' 'live onboarding' 'Docker engine not running'; exit 0 }

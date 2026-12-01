@@ -113,7 +113,7 @@ A connected service is recorded in `config\applications.json` as an integrated i
 
 **For Claude.** "Install this application and put it behind authentik" = `POST /api/provision/import` (or the catalog
 draft) -> `POST /api/provision/plan` with `auth: authentik` -> `/api/provision/apply`; initialization runs inside apply.
-"Find my Orchestra Workshop container and integrate it into DTC" = `GET /api/onboarding/discover` -> pick the
+"Find my Recipe Workshop container and integrate it into DTC" = `GET /api/onboarding/discover` -> pick the
 application whose `name` matches -> `POST /api/onboarding/plan` (`source: discover`, its `frontend.container` and
 `frontend.port`) -> show the review -> `POST /api/onboarding/apply`. The skill never changes Docker, Traefik,
 authentik or Cloudflare itself.

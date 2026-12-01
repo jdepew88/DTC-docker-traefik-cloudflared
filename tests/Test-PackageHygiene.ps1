@@ -100,9 +100,20 @@ $private = $(if ($PrivatePatterns) { $PrivatePatterns } else { Join-Path $env:LO
 $privateCount = 0
 if (Test-Path -LiteralPath $private) { $n = 0; foreach ($l in [IO.File]::ReadAllLines($private)) { $t = $l.Trim(); if ($t -and -not $t.StartsWith('#')) { $n++; $patterns["private value $n"] = [regex]::Escape($t) } }; $privateCount = $n }
 $text = @($files | Where-Object { $_ -notmatch '\.(svg|png|ico)$' -and $sizes[$_] -lt 1MB })
+# The public copyright attribution of the top-level LICENSE ("Copyright (c) <year> <holder>") is published on purpose.
+# Only that one line of that one file is left out, and only for the deployment-specific values: the holder's name
+# anywhere else (including elsewhere in LICENSE) is still reported.
+function Remove-PublicAttribution([string]$File, [string]$Content) {
+  if ($File -ne 'LICENSE') { return $Content }
+  return [regex]::Replace($Content, '(?m)^[ 	]*Copyright \([cC]\) \d{4}(-\d{4})?[ 	]+[^
+]*$', '')
+}
+$probe = "MIT License`n`nCopyright (c) 2026 Example Holder`n`nExample Holder lives at example.test`n"
+$probeLeft = Remove-PublicAttribution 'LICENSE' $probe
+Test-Condition 'secrets: the LICENSE attribution exemption covers only the copyright line' (($probeLeft -notmatch 'Copyright') -and ($probeLeft -match 'Example Holder lives') -and ((Remove-PublicAttribution 'README.md' $probe) -match 'Copyright \(c\) 2026 Example Holder')) ''
 foreach ($k in $patterns.Keys) {
   $rx = New-Object Text.RegularExpressions.Regex($patterns[$k], [Text.RegularExpressions.RegexOptions]::IgnoreCase)
-  $hits = @(foreach ($f in $text) { if ($f -eq 'tests/Test-PackageHygiene.ps1') { continue }; $c = [IO.File]::ReadAllText((Join-Path $Repo $f)); foreach ($ok in $fixtureLiterals) { $c = $c.Replace($ok, '') }; if ($rx.IsMatch($c)) { $f } })
+  $hits = @(foreach ($f in $text) { if ($f -eq 'tests/Test-PackageHygiene.ps1') { continue }; $c = [IO.File]::ReadAllText((Join-Path $Repo $f)); foreach ($ok in $fixtureLiterals) { $c = $c.Replace($ok, '') }; if ($k -like 'private value *') { $c = Remove-PublicAttribution $f $c }; if ($rx.IsMatch($c)) { $f } })
   Test-Condition "secrets: no $k in tracked files" ($hits.Count -eq 0) (($hits | Select-Object -First 8) -join ', ')
 }
 if (-not $privateCount) { Add-Result 'SKIP' 'secrets: deployment-specific values' "no $private (optional, never committed)" }
