@@ -728,5 +728,7 @@ routes from the old `traefik\dynamic\` folder can be copied over as-is, or re-cr
   they are entered again; Linux is not supported yet. See [docs/credential-portability.md](docs/credential-portability.md).
 - Upgrading an existing deployment: run `install.ps1 -InstallPath <deployment> -DryRun` first; `tests\Test-UpgradePreflight.ps1`
   checks a copy of the deployment before the real upgrade.
+- Manager layout (expanded, compact or hidden sidebar; phone drawer; Services table, combined and list layouts;
+  connection methods; publication settings): [docs/interface.md](docs/interface.md).
 - authentik backup and restore: verified on a disposable authentik only; see
   [docs/authentik-recovery.md](docs/authentik-recovery.md) for what is backed up and the disaster-recovery steps.

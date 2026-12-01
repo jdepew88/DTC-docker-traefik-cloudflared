@@ -32,6 +32,7 @@
 <body data-level="intermediate">
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="topbar">
+    <button type="button" class="nav-toggle" id="nav-toggle" aria-controls="rail" aria-expanded="true" aria-label="Hide navigation"></button>
     <a class="brand" href="#" id="brand-link">
       <img src="/icon.svg" alt="">
       <span>Deployment Manager <small>Traefik + Cloudflare</small></span>
@@ -57,11 +58,13 @@
 
   <div class="layout" id="layout">
     <nav class="rail" id="rail" aria-label="Main"></nav>
-    <div>
-      <nav class="mobile-nav" id="mobile-nav" aria-label="Main (compact)"></nav>
+    <div class="nav-backdrop" id="nav-backdrop" hidden></div>
+    <div class="content-col">
+      <div class="mobile-nav" id="mobile-nav"></div>
       <main id="main" tabindex="-1"></main>
     </div>
   </div>
+  <div id="nav-tip" class="nav-tip" aria-hidden="true" hidden></div>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 

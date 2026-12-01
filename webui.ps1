@@ -400,6 +400,20 @@ function Get-ServicesData {
   }
 }
 
+# Connection methods of every registered service (Services page, loaded after the table): public hostnames, host ports
+# Docker publishes, the backend Traefik uses. Read-only: one docker inspect, nothing is changed or published.
+function Get-ServiceConnectionsData {
+  Assert-Installed
+  $settings = Get-Settings
+  $registry = Read-ServiceRegistry -Settings $settings
+  $inv = @(); $ok = $true
+  try { $inv = @(Get-DockerContainerInventory -ProxyNetwork $settings.ProxyNetwork) } catch { $ok = $false }
+  return [ordered]@{
+    dockerAvailable = $ok
+    services = @($registry.services | ForEach-Object { Get-ServiceConnectionMethods -Service $_ -Containers $inv -InventoryAvailable $ok })
+  }
+}
+
 # Suggests docker / host / lan from what the user typed as backend host.
 function Resolve-Target($Target) {
   $hostValue = ([string](Get-Field $Target 'host' '')).Trim()
@@ -7312,6 +7326,7 @@ function Invoke-ApiRoute($Request, $Body) {
     'GET /api/session' { return [ordered]@{ ok = $true } }
     'GET /api/status' { return Get-StatusData }
     'GET /api/services' { return Get-ServicesData }
+    'GET /api/services/connections' { return Get-ServiceConnectionsData }
     'POST /api/services/plan' { return Invoke-PlanRequest $Body }
     'POST /api/services/apply' { return Invoke-ApplyRequest $Body }
     'POST /api/validate' {

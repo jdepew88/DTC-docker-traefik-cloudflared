@@ -51,7 +51,14 @@
     }
     fill(main, head('Access', 'Identity & Access', 'Loading…'));
     const d = await load(ctx, sub === 'check');
-    render(main, ctx, d, sub && sub !== 'check' ? sub : '', false);
+    // #identity/apps/<service> (from the Services page): the Protect applications step with that application highlighted.
+    const [step, app] = (sub || '').split('/');
+    render(main, ctx, d, step && step !== 'check' ? step : '', false);
+    if (app) {
+      const name = decodeURIComponent(app);
+      const row = [...main.querySelectorAll('tr[data-app]')].find((r) => r.dataset.app === name);
+      if (row) { row.classList.add('focus-row'); row.scrollIntoView({ block: 'center' }); const first = row.querySelector('a, button, input'); if (first) first.focus({ preventScroll: true }); }
+    }
   };
 
   function render(main, ctx, d, wanted, keepScroll) {
