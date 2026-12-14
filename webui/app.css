@@ -965,3 +965,9 @@ a.endpoint { color: var(--accent); }
 
 /* Identity & Access: an application reached from the Services page is highlighted. */
 .launcher-table tr.focus-row > td { background: var(--accent-soft); }
+
+/* Hub tabs (consolidated navigation): Overview -> Summary / Infrastructure; Applications -> All / Installed / Add /
+   Catalog / Import. Links to the pages' own routes, styled like the existing tabs; they scroll sideways on a phone. */
+.hub-tabs { margin: 0 0 1rem; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.hub-tabs a.tab { text-decoration: none; white-space: nowrap; display: inline-block; }
+.hub-tabs a.tab:hover { color: var(--text); }

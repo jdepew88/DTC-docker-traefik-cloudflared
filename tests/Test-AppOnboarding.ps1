@@ -323,7 +323,7 @@ networks:
     $null = & $Wait "document.readyState === 'complete' && !!window.TPMApp" 30
     Open-Page $cdp "$base/?r=625785571#add"
     $ok = & $Wait "document.querySelectorAll('.add-source').length === 3" 30
-    Test-Condition 'browser: Add application is in the navigation and offers Discover, Install and Connect' ($ok -and (& $Js "!!document.querySelector('#rail a[href=""#add""]')")) ''
+    Test-Condition 'browser: Add application is a tab of Applications (sidebar entry highlighted) and offers Discover, Install and Connect' ($ok -and (& $Js "!!document.querySelector('.hub-tabs a[href=""#add""][aria-current=page]') && !!document.querySelector('#rail a[href=""#applications""][aria-current=page]')")) ''
     & $Shot 'onboarding-1-entry'
     $null = & $Js "document.querySelector('.add-source[data-source=discover] input').click(); true"
     $ok = & $Wait "!!document.querySelector('[data-app=""project:$proj""]')" 40

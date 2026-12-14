@@ -57,7 +57,7 @@
         o.mode === 'tunnel' ? tile('Tunnel', 'tunnel', o.tunnel ? o.tunnel.status : 'Not checked', o.tunnel ? `${o.tunnel.connections} connection(s) · ${o.tunnel.name}` : 'Connect Cloudflare to check', tunnelState) : null,
         tile('Authorized domains', 'globe', arr(o.domains).map((d) => d.name).join(', ') || 'None', o.mode === 'tunnel' ? 'Services publish only under these' : 'Not needed locally'),
         tile('Traefik dashboard', 'gauge', dash.enabled ? 'Public + local' : 'Local', dash.enabled ? dash.publicUrl : dash.localUrl, dash.enabled ? 'ok' : null),
-        tile('Services', 'list', `${o.services.published} published`, `${o.services.enabled} enabled of ${o.services.total}`)),
+        tile('Published services', 'list', `${o.services.published} published`, `${o.services.enabled} enabled of ${o.services.total}`)),
       h('div', { class: 'quick-actions', role: 'group', 'aria-label': 'Quick actions' },
         h('a', { class: 'btn primary', href: '#explorer' }, icon('network'), 'View infrastructure'),
         h('a', { class: 'btn', href: '#catalog' }, icon('plus'), 'Add application'),
@@ -132,7 +132,7 @@
   P.services = async (main, ctx) => {
     const s = ctx.state;
     if (!s.setup) await ctx.refresh();
-    if (!s.setup.installed) { fill(main, head('Operate', 'Services', ''), notInstalled(ctx, 'Adding services')); return; }
+    if (!s.setup.installed) { fill(main, head('Manage', 'Published Services', ''), notInstalled(ctx, 'Adding services')); return; }
     const data = await api('GET', '/api/services');
     s.services = arr(data.services); s.middlewares = arr(data.middlewares);
     s.zones = [];
@@ -222,7 +222,7 @@
     });
     const anyAuthentik = s.services.some((v) => svcAuthentik(v.service));
     fill(main,
-      head('Operate', 'Services', 'Each service maps a hostname to an app and decides how it is published. Every change is previewed first.'),
+      head('Manage', 'Published Services', 'Each service maps a hostname to an app and decides how it is published. Every change is previewed first.'),
       P.serviceEntryPoints ? P.serviceEntryPoints(ctx) : h('button', { type: 'button', class: 'btn primary', onclick: () => openForm(ctx, null) }, icon('plus'), 'Add a service'),
       !data.traefikUp ? h('div', { class: 'callout warn' }, h('p', null, 'Traefik is not answering, so route status is unknown. Changes are still validated and saved.')) : null,
       arr(data.drift).length ? h('div', { class: 'callout warn' }, h('p', null, `${arr(data.drift).length} generated route file(s) do not match the registry. Re-save a service or use services.ps1 apply.`)) : null,
@@ -761,7 +761,9 @@
       }), topics.length ? null : h('p', { class: 'muted' }, 'No topic matches.'));
     };
     search.addEventListener('input', draw);
-    fill(main, head(ctx.installed() ? 'Operate' : 'Installation', 'Help and Learning', 'Short explanations of the concepts behind this tool, with links to official documentation. The same explanations open from the ? buttons next to fields.'),
+    fill(main, head(ctx.installed() ? 'Resources' : 'Installation', 'Help & Learning', 'Short explanations of the concepts behind this tool, with links to official documentation. The same explanations open from the ? buttons next to fields.'),
+      // After the installation the Setup journey has no sidebar entry: it stays reachable here and from Settings.
+      ctx.installed() ? h('p', { class: 'actions' }, h('a', { class: 'btn', href: '#setup' }, icon('rocket'), 'Review the setup journey')) : null,
       h('div', { class: 'field' }, search), results,
       gate('advanced', h('p', { class: 'muted small' }, 'The catalog (webui\\learn.json) uses stable topic ids, so links can later point to a separate learning site without changes to this application.')));
     draw();

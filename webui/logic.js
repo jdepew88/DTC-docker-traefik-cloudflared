@@ -6,6 +6,54 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.TPMLogic = api;
 })(typeof self !== 'undefined' ? self : this, () => {
+  // --- Navigation (consolidated sidebar) ---------------------------------------------------------------------------
+  // Fewer places to start an operation, not fewer operations: every page keeps its own route (#catalog, #apps/<name>,
+  // #explorer, ...), so bookmarks and internal links keep working. Pages without a sidebar entry of their own belong to
+  // a hub: the hub's sidebar entry is highlighted and, where the hub has tabs, the page is shown under the hub's tab bar.
+  const NAV_GROUPS = [
+    { id: 'manage', label: 'Manage', items: [['overview', 'Overview', 'home'], ['applications', 'Applications', 'box'], ['services', 'Published Services', 'list'], ['identity', 'Identity & Access', 'lock']] },
+    { id: 'infrastructure', label: 'Infrastructure', items: [['cloudflare', 'Cloudflare', 'cloud'], ['dashboard', 'Traefik', 'gauge']] },
+    { id: 'maintenance', label: 'Maintenance', items: [['backups', 'Backups', 'archive'], ['diagnostics', 'Diagnostics', 'terminal'], ['settings', 'Settings', 'settings'], ['agent', 'Claude Code', 'key']] },
+    { id: 'resources', label: 'Resources', items: [['help', 'Help & Learning', 'book']] },
+  ];
+  // Hubs with tabs. Each tab is an existing page; `members` are further pages reached from a tab (they highlight it).
+  const NAV_HUBS = {
+    overview: { label: 'Overview', tabs: [{ page: 'overview', label: 'Summary' }, { page: 'explorer', label: 'Infrastructure' }] },
+    applications: {
+      label: 'Applications',
+      tabs: [
+        { page: 'applications', label: 'All applications' },
+        { page: 'apps', label: 'Installed' },
+        { page: 'add', label: 'Add application', members: ['discover', 'publish'] },
+        { page: 'catalog', label: 'Catalog', members: ['install', 'repositories', 'bundles'] },
+        { page: 'provision', label: 'Import from a link or file' },
+      ],
+    },
+  };
+  // Pages without a sidebar entry or tab of their own, and the sidebar entry they belong to.
+  const NAV_PARENT = { routing: 'services', setup: 'settings', projects: 'projects' };
+
+  // Pure: the sidebar entry a page belongs to (its own entry, its hub, or its parent).
+  function navHubFor(page) {
+    for (const g of NAV_GROUPS) if (g.items.some(([id]) => id === page)) return page;
+    for (const [hub, def] of Object.entries(NAV_HUBS)) if (def.tabs.some((t) => t.page === page || (t.members || []).includes(page))) return hub;
+    return NAV_PARENT[page] || page;
+  }
+  // Pure: the hub tab a page is shown under ('' when its hub has no tabs).
+  function navTabFor(page) {
+    const def = NAV_HUBS[navHubFor(page)];
+    if (!def) return '';
+    const tab = def.tabs.find((t) => t.page === page || (t.members || []).includes(page));
+    return tab ? tab.page : '';
+  }
+  // Pure: the tabs to show above a page, with the current one marked; [] when the page is not in a tabbed hub.
+  function navTabs(page) {
+    const def = NAV_HUBS[navHubFor(page)];
+    if (!def) return [];
+    const current = navTabFor(page);
+    return def.tabs.map((t) => ({ page: t.page, label: t.label, current: t.page === current }));
+  }
+
   // --- Detail levels -------------------------------------------------------------------------------------------
   // Presentation only: a level decides what is shown, never what is allowed, validated or sent to the server.
   const LEVELS = ['beginner', 'intermediate', 'advanced', 'expert'];
@@ -818,5 +866,6 @@
     formatBytes, splitEmails, isEmail,
     APP_FILTERS, APP_KIND_LABELS, PREFERENCE_LABELS, filterApps, appFilterCounts, appControls, coreHeadline, pathAvailabilityText,
     suggestSubdomain, resolveHostnameInput, diagnosticTone,
+    NAV_GROUPS, NAV_HUBS, navHubFor, navTabFor, navTabs,
   };
 });

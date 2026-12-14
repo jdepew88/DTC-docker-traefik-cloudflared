@@ -626,5 +626,36 @@ test('hostname input: subdomain + primary domain, pasted full hostnames, no doub
   assert.strictEqual(L.diagnosticTone({ severity: 'info' }), 'neutral');
 });
 
+// Consolidated navigation: every page that existed before is still reachable, from a sidebar entry or a hub tab.
+const ROUTABLE_PAGES = ['add', 'agent', 'applications', 'apps', 'backups', 'bundles', 'catalog', 'cloudflare', 'dashboard', 'diagnostics', 'discover',
+  'explorer', 'help', 'identity', 'install', 'overview', 'projects', 'provision', 'publish', 'repositories', 'routing', 'services', 'settings', 'setup'];
+test('navigation: sidebar groups in order, 11 entries, nothing duplicated', () => {
+  assert.deepStrictEqual(L.NAV_GROUPS.map((g) => g.label), ['Manage', 'Infrastructure', 'Maintenance', 'Resources']);
+  const ids = L.NAV_GROUPS.flatMap((g) => g.items.map(([id]) => id));
+  assert.deepStrictEqual(ids, ['overview', 'applications', 'services', 'identity', 'cloudflare', 'dashboard', 'backups', 'diagnostics', 'settings', 'agent', 'help']);
+  assert.strictEqual(new Set(ids).size, ids.length);
+  assert.strictEqual(L.NAV_GROUPS[0].items[2][1], 'Published Services');
+});
+test('navigation: every existing page belongs to a sidebar entry (no functionality lost)', () => {
+  const entries = new Set([...L.NAV_GROUPS.flatMap((g) => g.items.map(([id]) => id)), 'projects']);
+  for (const p of ROUTABLE_PAGES) assert.ok(entries.has(L.navHubFor(p)), `${p} -> ${L.navHubFor(p)}`);
+});
+test('navigation: hubs and tabs (Explorer under Overview; New app, Catalog, Installed apps under Applications)', () => {
+  assert.strictEqual(L.navHubFor('explorer'), 'overview');
+  for (const p of ['apps', 'add', 'catalog', 'provision', 'install', 'publish', 'discover', 'repositories', 'bundles']) assert.strictEqual(L.navHubFor(p), 'applications', p);
+  assert.strictEqual(L.navHubFor('routing'), 'services');
+  assert.strictEqual(L.navHubFor('setup'), 'settings');
+  assert.strictEqual(L.navTabFor('install'), 'catalog');
+  assert.strictEqual(L.navTabFor('publish'), 'add');
+  assert.strictEqual(L.navTabFor('services'), '');
+  const t = L.navTabs('explorer');
+  assert.deepStrictEqual(t.map((x) => x.page), ['overview', 'explorer']);
+  assert.deepStrictEqual(t.map((x) => x.current), [false, true]);
+  assert.deepStrictEqual(L.navTabs('apps').map((x) => x.page), ['applications', 'apps', 'add', 'catalog', 'provision']);
+  assert.strictEqual(L.navTabs('repositories').find((x) => x.current).page, 'catalog');
+  assert.deepStrictEqual(L.navTabs('identity'), []);
+  assert.deepStrictEqual(L.navTabs('unknown-page'), []);
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 process.exit(failures.length ? 1 : 0);

@@ -180,7 +180,7 @@
       if (open) { if (panel) panel.remove(); panel = null; btn.setAttribute('aria-expanded', 'false'); return; }
       const t = catalog.byId[topicId];
       panel = h('div', { class: 'help-panel', role: 'note' },
-        t ? [h('p', null, h('strong', null, t.title), ' — ', t.summary), topicLinks(t), h('p', { class: 'small' }, h('a', { href: `#help/${t.id}` }, 'More in Help and Learning'))] : h('p', null, 'No help for this item yet.'));
+        t ? [h('p', null, h('strong', null, t.title), ' — ', t.summary), topicLinks(t), h('p', { class: 'small' }, h('a', { href: `#help/${t.id}` }, 'More in Help & Learning'))] : h('p', null, 'No help for this item yet.'));
       const host = btn.closest('[data-help-host]') || btn.parentElement;
       host.append(panel);
       btn.setAttribute('aria-expanded', 'true');

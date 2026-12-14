@@ -119,7 +119,7 @@ try {
   Set-Viewport $cdp 1366 900
   Open-Page $cdp $ui.LaunchUrl
   $null = Wait-PageCondition $cdp "document.readyState === 'complete' && window.TPMApp" 60
-  Go 'services' "document.querySelector('main h1') && document.querySelector('main h1').textContent === 'Services'"
+  Go 'services' "document.querySelector('main h1') && document.querySelector('main h1').textContent === 'Published Services'"
   # Services > Enter an HTTP backend manually.
   $null = Js "[...document.querySelectorAll('a.entry-card')].find((a) => a.innerText.includes('Enter an HTTP backend manually')).click(); true"
   if (-not (Wait "document.querySelector('#svc-display') && document.querySelector('#svc-backend')" 90)) {

@@ -17,11 +17,8 @@
   };
 
   // --- Navigation ---------------------------------------------------------------------------------------------------------
-  const OPS_NAV = [
-    ['overview', 'Overview', 'home'], ['add', 'Add application', 'plus'], ['explorer', 'Infrastructure Explorer', 'network'], ['services', 'Services', 'list'], ['applications', 'Applications', 'box'], ['provision', 'New app', 'plus'], ['catalog', 'App Catalog', 'download'], ['apps', 'Installed apps', 'box'], ['identity', 'Identity & Access', 'lock'], ['agent', 'Claude Code', 'key'], ['cloudflare', 'Cloudflare', 'cloud'],
-    ['dashboard', 'Traefik Dashboard', 'gauge'], ['backups', 'Backups', 'archive'], ['diagnostics', 'Diagnostics', 'terminal'],
-    ['settings', 'Settings', 'settings'], ['help', 'Help and Learning', 'book'],
-  ];
+  // The sidebar groups (Manage, Infrastructure, Maintenance, Resources) and the hubs with tabs live in logic.js
+  // (NAV_GROUPS, NAV_HUBS). Every page keeps its own route; only where it is listed changed.
   const STEPS = [
     [1, 'Connect Cloudflare'], [2, 'Prepare Docker Desktop'], [3, 'Configure the deployment'], [4, 'Configure ingress'],
     [5, 'Review local infrastructure'], [6, 'Review Cloudflare changes'], [7, 'Install and verify'],
@@ -55,7 +52,14 @@
     // Each render gets its own container: a slower, older render (e.g. after a level switch) finishes into a detached
     // element instead of overwriting the page the user moved to.
     const host = h('div', { class: 'page' });
-    fill(main, host);
+    // A page that belongs to a hub with tabs (Overview, Applications) is shown under the hub's tab bar. The tabs are
+    // plain links to the pages' own routes, so every deep link (#apps/<name>, #install/<id>, #explorer) still works.
+    const tabs = installed() && state.session.chosen ? L.navTabs(page) : [];
+    if (tabs.length) {
+      const hub = L.NAV_HUBS[L.navHubFor(page)];
+      fill(main, h('nav', { class: 'hub-tabs tabs', 'aria-label': `${hub.label} sections` },
+        tabs.map((t) => h('a', { class: `tab ${t.current ? 'active' : ''}`, href: `#${t.page}`, 'aria-current': t.current ? 'page' : null }, t.label))), host);
+    } else fill(main, host);
     Promise.resolve(pages[page](host, ctx, sub)).catch((e) => { if (e && e.status !== 401) toast(e.message, true); });
     if (changed) { main.focus({ preventScroll: true }); window.scrollTo(0, 0); }
   }
@@ -135,7 +139,8 @@
   function navLink(href, ic, label, current, extra) {
     return h('a', { href, 'aria-current': current || null, 'data-tip': label }, ic, h('span', { class: 'nav-label' }, label, extra || null));
   }
-  function navList(items) { return h('ul', null, items.map(([id, label, ic]) => h('li', null, navLink(`#${id}`, icon(ic), label, state.page === id ? 'page' : null)))); }
+  // `active`: the sidebar entry to highlight (by default the page itself; once installed, the page's hub).
+  function navList(items, active = state.page) { return h('ul', null, items.map(([id, label, ic]) => h('li', null, navLink(`#${id}`, icon(ic), label, active === id ? 'page' : null)))); }
 
   function renderNav() {
     const rail = clear($('#rail'));
@@ -146,12 +151,11 @@
     rail.append(h('ul', null, h('li', null, navLink('#projects', icon('folder'), state.session.chosen ? 'Switch deployment' : 'Choose a deployment', state.page === 'projects' ? 'page' : null))));
     if (!state.session.chosen) {
       rail.append(section('Also'));
-      rail.append(navList([['help', 'Help and Learning', 'book'], ['settings', 'Settings', 'settings']]));
+      rail.append(navList([['help', 'Help & Learning', 'book'], ['settings', 'Settings', 'settings']]));
     } else if (installed()) {
-      rail.append(section('Operate'));
-      rail.append(navList(OPS_NAV));
-      rail.append(section('Installation'));
-      rail.append(navList([['setup', 'Setup journey', 'rocket']]));
+      // Manage, Infrastructure, Maintenance, Resources. The Setup journey is reached from Settings and Help & Learning.
+      const active = L.navHubFor(state.page);
+      for (const g of L.NAV_GROUPS) { rail.append(section(g.label)); rail.append(navList(g.items, active)); }
     } else {
       rail.append(section('Installation'));
       rail.append(h('ol', { class: 'rail-steps' }, STEPS.map(([n, title]) => {
@@ -160,7 +164,7 @@
           state.page === 'setup' && st.current ? 'step' : null, h('span', { class: 'sr-only' }, st.cls === 'done' ? ' (done)' : st.current ? ' (current step)' : '')));
       })));
       rail.append(section('Also'));
-      rail.append(navList([['backups', 'Restore a backup', 'archive'], ['help', 'Help and Learning', 'book'], ['settings', 'Settings', 'settings']]));
+      rail.append(navList([['backups', 'Restore a backup', 'archive'], ['help', 'Help & Learning', 'book'], ['settings', 'Settings', 'settings']]));
       rail.append(h('p', { class: 'rail-note' }, 'Nothing in Docker or Cloudflare changes until you approve it in steps 5 and 6.'));
     }
     rail.append(h('div', { class: 'rail-foot' }, h('button', { type: 'button', class: 'rail-collapse', id: 'rail-collapse' })));
