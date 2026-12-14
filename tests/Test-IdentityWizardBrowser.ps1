@@ -131,7 +131,8 @@ try {
   $boxes = "[...document.querySelectorAll('.protect-table tbody input[type=checkbox]')]"
   $tableText = [string](Js "document.querySelector('.protect-table').innerText")
   Test-Condition 'apps: eight selectable applications; echo2 (already protected) is labelled and has no checkbox' ($okA -and [int](Js "$boxes.length") -eq 8 -and -not [bool](Js "!!document.querySelector('#sel-echo2')") -and $tableText -match 'Already protected' -and [string](Js "document.querySelector('.sel-count').textContent") -eq '0 of 8 selected') $tableText
-  $null = Js "document.querySelector('.protect-table tbody tr:last-child').scrollIntoView({ block: 'end' }); window.scrollBy(0, 120); true"
+  # Scrolled down the page, with the row clicked below (b3) on screen: the mouse click must land on its checkbox.
+  $null = Js "document.querySelector('#sel-b3').closest('tr').scrollIntoView({ block: 'center' }); true"
   Start-Sleep -Milliseconds 300
   $y0 = [int](Js 'Math.round(window.scrollY)')
   $null = Js "document.querySelector('#id-sel-all').click(); true"
