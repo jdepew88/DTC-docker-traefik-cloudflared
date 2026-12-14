@@ -119,7 +119,27 @@ function Set-Viewport($Session, [int]$Width, [int]$Height = 900, [switch]$Mobile
   $null = Invoke-Cdp $Session 'Emulation.setDeviceMetricsOverride' @{ width = $Width; height = $Height; deviceScaleFactor = 1; mobile = [bool]$Mobile }
 }
 
-function Open-Page($Session, [string]$Url) { $null = Invoke-Cdp $Session 'Page.navigate' @{ url = $Url } }
+# Navigates and waits for the document to load. On this test machine headless Edge sometimes gives up connecting to the
+# single-threaded local test server (net::ERR_CONNECTION_TIMED_OUT after about one second; reproduced on 1.5.0 before
+# any UI change, while curl connects instantly). A page whose own scripts did not arrive never starts the app, so it is
+# reloaded (at most twice, counted in $Session.Reloads). Failures of anything else (API calls, the app's own errors)
+# are left to the test.
+function Open-Page($Session, [string]$Url) {
+  $null = Invoke-Cdp $Session 'Page.navigate' @{ url = $Url }
+  for ($attempt = 0; $attempt -lt 3; $attempt++) {
+    $deadline = (Get-Date).AddSeconds(20)
+    do {
+      Start-Sleep -Milliseconds 150
+      $state = $null; try { $state = Invoke-PageScript $Session 'document.readyState' } catch { }
+    } while ($state -ne 'complete' -and (Get-Date) -lt $deadline)
+    $lost = $false
+    try { $lost = [bool](Invoke-PageScript $Session "location.protocol === 'chrome-error:' || performance.getEntriesByType('resource').some((e) => e.initiatorType === 'script' && e.name.startsWith(location.origin) && e.responseStatus === 0)") } catch { }
+    if (-not $lost) { return }
+    if (-not $Session.PSObject.Properties['Reloads']) { $Session | Add-Member -NotePropertyName Reloads -NotePropertyValue 0 }
+    $Session.Reloads++
+    $null = Invoke-Cdp $Session 'Page.reload' @{ ignoreCache = $true }
+  }
+}
 
 # Waits until the expression is truthy (polling). Returns $true or $false on timeout.
 function Wait-PageCondition($Session, [string]$Expression, [int]$Seconds = 20) {
