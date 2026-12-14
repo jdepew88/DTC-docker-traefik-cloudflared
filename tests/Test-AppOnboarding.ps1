@@ -382,7 +382,9 @@ networks:
   foreach ($v in @((Invoke-Docker volume ls -q --filter "name=^$stack").Output | Where-Object { $_ })) { $null = Invoke-Docker volume rm $v }
   foreach ($n in @((Invoke-Docker network ls --filter "name=^$stack" --format '{{.Name}}').Output | Where-Object { $_ })) { $null = Invoke-Docker network rm $n }
   $keepShots = $ScreenshotDir -and -not $ScreenshotDir.StartsWith($work)
-  if ($keepShots) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue } else { Get-ChildItem -LiteralPath $work -Exclude 'screens' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }
+  if ($keepShots) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue } else { Get-ChildItem -LiteralPath $work -Exclude 'screens' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    # No screenshots kept: the emptied folder goes too (it would otherwise remain as an unregistered orphan).
+    if ((Test-Path -LiteralPath $work) -and -not @(Get-ChildItem -LiteralPath $work -Force -Recurse -ErrorAction SilentlyContinue | Where-Object { -not $_.PSIsContainer }).Count) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue } }
   $left = @(Get-TestOrphans | Where-Object { $_.prefix -eq $stack } | ForEach-Object { @($_.containers) + @($_.volumes) + @($_.networks) })
   if (-not $left.Count) { Unregister-TestRun $stack }
   Test-Condition 'cleanup: every disposable container, volume and network was removed' (-not $left.Count) ($left -join ', ')

@@ -283,9 +283,14 @@ try {
     if (-not $plan.Data.canApply) { continue }
     $ap = Invoke-WebUi $ui POST '/api/catalog/apply' @{ planId = $plan.Data.planId; confirm = $true; confirmPrivileges = $true }
     $installSec = [int]((Get-Date) - $t0).TotalSeconds
-    $httpOk = $headless -or ($ap.Data.health -and $ap.Data.health.http -and $ap.Data.health.http.result -in 'http', 'https')
-    Test-Condition "${app}: installed and healthy ($installSec s)" ($ap.Status -eq 200 -and $ap.Data.ok -and $ap.Data.health.running -and $httpOk) (@($ap.Data.steps | ForEach-Object { "$($_.name): $($_.status) $($_.message)" }) -join ' | ')
-    if (-not $ap.Data.ok) { continue }
+    # A failed apply has no health block: report its steps (or the error body) instead of stopping the whole run.
+    $apData = $(if ($ap.Data) { $ap.Data } else { [pscustomobject]@{} })
+    $apOk = [bool]($apData.PSObject.Properties['ok'] -and $apData.ok)
+    $health = $(if ($apData.PSObject.Properties['health']) { $apData.health } else { $null })
+    $httpOk = $headless -or ($health -and $health.PSObject.Properties['http'] -and $health.http -and $health.http.result -in 'http', 'https')
+    $apDetail = $(if ($apData.PSObject.Properties['steps']) { @($apData.steps | ForEach-Object { "$($_.name): $($_.status) $($_.message)" }) -join ' | ' } else { "HTTP $($ap.Status): $($ap.Body)" })
+    Test-Condition "${app}: installed and healthy ($installSec s)" ($ap.Status -eq 200 -and $apOk -and $health -and $health.running -and $httpOk) $apDetail
+    if (-not $apOk) { continue }
     $fn = Test-AppFunction $app $project $port $folder
     Test-Condition "${app}: works (its own API or log)" ([bool]$fn[0]) ([string]$fn[1])
     # Network isolation: databases, caches and brokers only on the private network.

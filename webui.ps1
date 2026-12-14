@@ -2369,8 +2369,16 @@ function Invoke-AppApply($Body) {
   [IO.File]::WriteAllText($envPath, (ConvertTo-EnvFileText $plan.EnvAll))
   [IO.File]::WriteAllText((Join-Path $plan.Folder 'README.md'), (New-AppReadme $m $plan.Project $plan.Folder $fileNames))
   if ($plan.PSObject.Properties['Stack'] -and $plan.Stack) { [IO.File]::WriteAllText((Join-Path $plan.Folder 'dtc-stack.json'), (($plan.Stack | ConvertTo-Json -Depth 12) + "`n"), (New-Object Text.UTF8Encoding($false))) }
+  # A project mount whose source is one of the app's files (e.g. element/config.json) is a file bind: only its parent
+  # folder is created, otherwise the file could not be written afterwards.
+  $declaredFiles = @(@(Get-Prop2 $m 'files' @()) | ForEach-Object { [string]$_.path })
   foreach ($sp in (Get-ActiveServices $m $values)) {
-    foreach ($v in @(Get-Prop2 $sp.Value 'volumes' @())) { if ((Get-Prop2 $v 'kind' 'volume') -eq 'project') { New-Item -ItemType Directory -Force -Path (Join-Path $plan.Folder ($v.source -replace '/', '\')) | Out-Null } }
+    foreach ($v in @(Get-Prop2 $sp.Value 'volumes' @())) {
+      if ((Get-Prop2 $v 'kind' 'volume') -ne 'project') { continue }
+      $src = Join-Path $plan.Folder ($v.source -replace '/', '\')
+      if ($declaredFiles -contains [string]$v.source) { $src = Split-Path -Parent $src }
+      New-Item -ItemType Directory -Force -Path $src | Out-Null
+    }
   }
   $values['installedApps'] = Get-InstalledAppsYaml $settings
   foreach ($f in (Get-AppFiles $m $values)) {

@@ -604,7 +604,11 @@ function New-AppComposeText {
     $L.Add("    image: $($s.image)")
     $L.Add("    container_name: $(Get-AppContainerName $Manifest $Project $sp.Name)")
     $L.Add('    pull_policy: missing')
-    $L.Add("    restart: $(Get-Prop $s 'restart' 'unless-stopped')")
+    # A run-once job (declared, or implied by its init / migration / maintenance role) must not be restarted after it
+    # completes: "unless-stopped" would restart it for ever and a service_completed_successfully dependant never starts.
+    $defaultRestart = $(if ((Get-ServiceDeclaredLifecycle $s).lifecycle -eq 'run-once') { 'no' } else { 'unless-stopped' })
+    $restart = [string](Get-Prop $s 'restart' $defaultRestart)
+    $L.Add("    restart: $(if ($restart -eq 'no') { "'no'" } else { $restart })")
     if (Get-Prop $s 'user' '') { $L.Add("    user: '$($s.user)'") }
     $ep = @(Get-Prop $s 'entrypoint' @())
     if ($ep.Count) { $L.Add('    entrypoint: [' + (($ep | ForEach-Object { ConvertTo-YamlScalar ([string]$_) }) -join ', ') + ']') }

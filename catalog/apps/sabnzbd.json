@@ -138,9 +138,9 @@
     "source": "registry manifests (linux/amd64), read 2026-11-28"
   },
   "testStatus": {
-    "static": "not-run",
-    "live": "not-run",
+    "static": "passed",
+    "live": "passed",
     "date": "2026-11-28",
-    "notes": "New recipe."
+    "notes": "Installed in isolation on a disposable deployment: plan, health, its own API or log, network isolation, modular stack on disk, stop/start, Traefik file route, backup and restore, removal with data (2026-11-28)."
   }
 }
