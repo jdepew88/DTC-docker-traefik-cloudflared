@@ -6,6 +6,8 @@
   const L = window.TPMLogic;
   const U = window.TPMUI;
   const { $, arr, h, clear, fill, icon, plainChip, chip, toast, api, withBusy, field, gate, kv, technical, checkItem } = U;
+  // A long licence name is shortened on the card (full text on hover and under Details) so it cannot widen the page.
+  const licenceChip = (t) => (t && t.length > 40 ? h('span', { class: 'chip neutral clip', title: t }, t) : plainChip(t));
   const P = (window.TPMPages = window.TPMPages || {});
   const brand = (id, fallback) => (P.explorerBrand ? P.explorerBrand(id.replace(/-/g, ''), fallback) : icon(fallback));
   const head = (eyebrow, title, text, ...actions) => h('div', { class: 'page-head' },
@@ -105,7 +107,7 @@
         a.installable ? h('span', { class: `chip plain ${ver.tone}`, 'data-verified': a.verification ? a.verification.live : 'unknown' }, ver.text) : null,
         st.manualSteps && a.installable ? plainChip('Setup steps after installing', 'neutral') : null,
         a.installable ? h('span', { class: `chip plain ${compat.tone}`, title: compat.detail || '', 'data-compat': compat.tone }, compat.text) : null,
-        a.headless ? plainChip('No web interface', 'neutral') : null, plainChip(a.license), arr(a.privileges).filter((p) => p.kind !== 'docker-socket').map((p) => plainChip(PRIV[p.kind] || p.kind, 'warn')), socket ? plainChip('Controls Docker', 'warn') : null,
+        a.headless ? plainChip('No web interface', 'neutral') : null, licenceChip(a.license), arr(a.privileges).filter((p) => p.kind !== 'docker-socket').map((p) => plainChip(PRIV[p.kind] || p.kind, 'warn')), socket ? plainChip('Controls Docker', 'warn') : null,
         a.resources && a.resources.memoryMB ? plainChip(`~${mb(a.resources.memoryMB)} RAM`) : null, a.download && a.download.compressedMB ? h('span', { class: 'chip plain', title: 'Compressed image download (registry manifests); expanded on disk it is roughly 2-3 times larger.' }, `${mb(a.download.compressedMB)} download`) : null,
         a.installable && a.authentication ? plainChip(auth.text, auth.tone) : null),
       arr(a.instances).length ? h('ul', { class: 'checks cat-instances' }, a.instances.map((x) => { const acc = L.catalogAccessText(x); return checkItem(acc.tone, `${x.project}${x.label ? ` (${x.label})` : ''}`, acc.text); })) : null,

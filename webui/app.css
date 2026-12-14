@@ -971,3 +971,5 @@ a.endpoint { color: var(--accent); }
 .hub-tabs { margin: 0 0 1rem; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
 .hub-tabs a.tab { text-decoration: none; white-space: nowrap; display: inline-block; }
 .hub-tabs a.tab:hover { color: var(--text); }
+/* A shortened chip (long licence names): one line, ellipsis, never wider than its card. */
+.chip.clip { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; line-height: 1.1; }
