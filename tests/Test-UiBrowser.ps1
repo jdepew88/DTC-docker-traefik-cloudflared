@@ -343,14 +343,14 @@ try {
     $null = Js "TPMUI.setLevel('beginner'); true"; Start-Sleep -Milliseconds 300
     $begin = [string](Js "document.querySelector('#svc-backend').innerText")
     Test-Condition 'beginner: the backend is explained in plain language; Docker networks and subnets are hidden' ($begin -match "through Docker's host address" -and $begin -notmatch 'Docker subnets' -and -not (Js "__t.visible('#svc-custom')")) $begin
-    $null = Js "TPMUI.setLevel('intermediate'); true"; Start-Sleep -Milliseconds 300
+    $null = Js "TPMUI.setLevel('intermediate'); true"; Start-Sleep -Milliseconds 300; $null = Wait-PageCondition $cdp "!!document.querySelector('#svc-backend')" 15
     $mid = [string](Js "document.querySelector('#svc-backend').innerText")
     Test-Condition 'intermediate: address entered, recommended alternative, address used, application port, connection type and status' ($mid -match 'Address you entered' -and $mid -match 'Recommended alternative' -and $mid -match 'Traefik will use' -and $mid -match 'Application port' -and $mid -match 'Connection type' -and $mid -match 'Connection status' -and -not (Js "__t.visible('#svc-custom')")) $mid
-    $null = Js "TPMUI.setLevel('advanced'); true"; Start-Sleep -Milliseconds 300
+    $null = Js "TPMUI.setLevel('advanced'); true"; Start-Sleep -Milliseconds 300; $null = Wait-PageCondition $cdp "!!document.querySelector('#svc-backend')" 15
     $null = Js "__t.click('View diagnostic details', document.querySelector('#svc-backend')); true"; Start-Sleep -Milliseconds 300
     $adv = [string](Js "document.querySelector('#svc-backend').innerText")
     Test-Condition 'advanced: protocol, custom backend address, host gateway and networks are shown' ((Js "__t.visible('#svc-custom')") -and (Js "__t.visible('#svc-protocol')") -and $adv -match 'Host gateway' -and $adv -match "Traefik's networks") $adv
-    $null = Js "TPMUI.setLevel('expert'); true"; Start-Sleep -Milliseconds 300
+    $null = Js "TPMUI.setLevel('expert'); true"; Start-Sleep -Milliseconds 300; $null = Wait-PageCondition $cdp "!!document.querySelector('#svc-backend')" 15
     $exp = [string](Js "document.querySelector('#svc-backend').innerText")
     Test-Condition 'expert: exact URL, network identities and subnets, generated Traefik service, redacted test output' ($exp -match 'Exact backend URL' -and $exp -match 'Docker subnets' -and $exp -match 'Network identities' -and $exp -match 'Generated Traefik service' -and $exp -match 'Connection test output') $exp.Substring(0, [Math]::Min(500, $exp.Length))
     Shot 'services-add-expert-1366'

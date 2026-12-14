@@ -246,6 +246,7 @@ try {
     Test-Condition 'form: publishing a new app without any sign-in needs an explicit confirmation' ($okA -and $ack -and $err -match 'Confirm publishing without any sign-in') "okA=$okA ack=$ack err=$err hash=$([string](Js 'location.hash')) exp=$([string](Js "(document.querySelector('input[name=svc-exp]:checked')||{}).value"))"
     $null = Js "document.querySelector('#service-form-host .icon-btn[aria-label=Close]').click(); true"
     $null = Go 'services' $svcReady
+    $null = Wait-PageCondition $cdp "!!document.querySelector('button[aria-label=""Edit apache-guacamole""]')" 20
     $null = Js "document.querySelector('button[aria-label=""Edit apache-guacamole""]').click(); true"
     $null = Wait-PageCondition $cdp "!!document.querySelector('input[name=svc-exp][value=public]')" 15
     $first = [string](Js "document.querySelector('[role=radiogroup][aria-label=Publication] input').value")
@@ -268,7 +269,7 @@ try {
     $null = Js "document.querySelector('#rail a[href=""#services""]').dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); true"; Start-Sleep -Milliseconds 100
     $tip = Js "(() => { const t = document.querySelector('#nav-tip'); return { shown: !t.hidden, text: t.textContent }; })()"
     $cur = [string](Js "document.querySelector('#rail a[aria-current=page]').getAttribute('href')")
-    Test-Condition 'nav compact: icons only, content widens immediately, a tooltip names the icon, the active page stays highlighted' ($c.nav -eq 'compact' -and $c.rail -le 72 -and [Math]::Abs($c.left - $c.rail) -le 1 -and $c.width -gt $e.width + 120 -and $tip.shown -and $tip.text -eq 'Services' -and $cur -eq '#services') "$($c | ConvertTo-Json -Compress) $($tip | ConvertTo-Json -Compress) $cur"
+    Test-Condition 'nav compact: icons only, content widens immediately, a tooltip names the icon, the active page stays highlighted' ($c.nav -eq 'compact' -and $c.rail -le 72 -and [Math]::Abs($c.left - $c.rail) -le 1 -and $c.width -gt $e.width + 120 -and $tip.shown -and $tip.text -eq 'Published Services' -and $cur -eq '#services') "$($c | ConvertTo-Json -Compress) $($tip | ConvertTo-Json -Compress) $cur"
     Shot 'nav-compact-1440' -Viewport
     $null = Js "document.querySelector('#nav-toggle').focus(); true"; Send-Key $cdp 'Enter'; Start-Sleep -Milliseconds 400
     $hd = & $navInfo

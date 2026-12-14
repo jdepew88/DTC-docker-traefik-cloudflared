@@ -968,7 +968,7 @@ a.endpoint { color: var(--accent); }
 
 /* Hub tabs (consolidated navigation): Overview -> Summary / Infrastructure; Applications -> All / Installed / Add /
    Catalog / Import. Links to the pages' own routes, styled like the existing tabs; they scroll sideways on a phone. */
-.hub-tabs { margin: 0 0 1rem; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.hub-tabs { margin: 0 0 1rem; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; min-width: 0; max-width: 100%; contain: inline-size; }
 .hub-tabs a.tab { text-decoration: none; white-space: nowrap; display: inline-block; }
 .hub-tabs a.tab:hover { color: var(--text); }
 /* A shortened chip (long licence names): one line, ellipsis, never wider than its card. */
