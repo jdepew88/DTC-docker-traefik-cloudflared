@@ -239,7 +239,11 @@ try {
   $opt = [string](Js "[...document.querySelectorAll('#id-p-access option')].map((o) => o.value + (o.selected ? '*' : '') + ':' + o.textContent).join(' | ')")
   Test-Condition 'protect: authentik-only is the default; layered (two sign-ins) is an explicit choice' ($opt -match '^remove\*:authentik only' -and $opt -match 'layered:Layered: keep Cloudflare Access in front as well \(two sign-ins\)') $opt
   # Narrow screen: the table becomes stacked rows without horizontal scrolling of the page.
+  # A phone opens the page at its own width: reload at 390 px (shrinking an already rendered, emulated viewport does
+  # not deliver resize/media-query events to the page in headless Edge, so the layout would stay in desktop mode).
   Set-Viewport $cdp 390 844 -Mobile
+  $null = Invoke-Cdp $cdp 'Page.reload' @{}
+  $null = Wait-PageCondition $cdp "document.readyState === 'complete' && document.body.dataset.navMode === 'drawer' && !!document.querySelector('.launcher-table')" 30
   Start-Sleep -Milliseconds 400
   $over = [int](Js "document.documentElement.scrollWidth - document.documentElement.clientWidth")
   Test-Condition 'launcher: no horizontal page scroll at phone width' ($over -le 1) "overflow $over px"
