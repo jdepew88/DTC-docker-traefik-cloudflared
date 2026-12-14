@@ -118,6 +118,28 @@ try {
   Test-Condition 'foreign Host header (DNS rebinding) -> 421 even with a session' ($r.Status -eq 421) (Short $r)
   $r = Invoke-RawHttp -Port $port -Path '/' -HostHeader "localhost:$port"
   Test-Condition 'localhost Host header is accepted' ($r.Status -eq 200)
+  # Keep-alive only on explicit request: two responses over one connection, then an error response closes it.
+  $ka = New-Object System.Net.Sockets.TcpClient; $kaOut = @()
+  try {
+    $ka.Connect('127.0.0.1', $port); $ks = $ka.GetStream(); $ks.ReadTimeout = 5000
+    $readOne = {
+      $buf = New-Object byte[] 65536; $acc = New-Object System.IO.MemoryStream; $headLen = -1; $len = 0
+      while ($true) {
+        $n = $ks.Read($buf, 0, $buf.Length); if ($n -le 0) { break }; $acc.Write($buf, 0, $n)
+        $t = [Text.Encoding]::ASCII.GetString($acc.ToArray())
+        if ($headLen -lt 0) { $i = $t.IndexOf("`r`n`r`n"); if ($i -ge 0) { $headLen = $i + 4; if ($t -match '(?im)^Content-Length:\s*(\d+)') { $len = [int]$Matches[1] } } }
+        if ($headLen -ge 0 -and $acc.Length -ge $headLen + $len) { break }
+      }
+      [Text.Encoding]::ASCII.GetString($acc.ToArray(), 0, [Math]::Max(0, $headLen))
+    }
+    foreach ($path in '/', '/app.js', '/api/status') {
+      $req = [Text.Encoding]::ASCII.GetBytes("GET $path HTTP/1.1`r`nHost: 127.0.0.1:$port`r`nConnection: keep-alive`r`n`r`n")
+      $ks.Write($req, 0, $req.Length); $kaOut += , (& $readOne)
+    }
+    $eof = $false; try { $eof = $ks.Read((New-Object byte[] 16), 0, 16) -le 0 } catch { $eof = $true }
+  } finally { $ka.Close() }
+  Test-Condition 'keep-alive (asked for): two responses on one connection; the 401 closes it' ($kaOut.Count -eq 3 -and $kaOut[0] -match '^HTTP/1.1 200' -and $kaOut[0] -match '(?im)^Connection: keep-alive' -and $kaOut[1] -match '^HTTP/1.1 200' -and $kaOut[2] -match '^HTTP/1.1 401' -and $kaOut[2] -match '(?im)^Connection: close' -and $eof) (($kaOut | ForEach-Object { ($_ -split "`r`n")[0] }) -join ' | ')
+  Test-Condition 'no keep-alive unless asked for (Connection: close by default)' ($r.Headers['connection'] -eq 'close') "$($r.Headers['connection'])"
   $r = Invoke-WebUi $ui POST '/api/validate' @{} -NoCsrf
   Test-Condition 'POST without CSRF token -> 403' ($r.Status -eq 403) (Short $r)
   $r = Invoke-WebUi $ui POST '/api/validate' @{} -Origin 'https://evil.example'
