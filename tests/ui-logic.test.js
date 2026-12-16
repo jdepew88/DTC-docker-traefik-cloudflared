@@ -845,5 +845,31 @@ test('published services: a configured route with a failing backend is reported 
   assert.strictEqual(L.serviceReachability({ exposure: 'public' }, { checks: [{ id: 'http', state: 'auth', performed: true }] })[1].text, 'Login page answers');
 });
 
+// --- Identity & Access (Milestone 5) ---------------------------------------------------------------------------------
+test('identity: a route policy shows provider, middleware order, connectivity and Access; Turnstile is never a sign-in', () => {
+  const x = { service: 'wiki', hostname: 'wiki.example.com', authMode: 'authentik', publish: true, middlewares: ['wiki-authentik', 'default-headers@file'],
+    diagnosis: { state: 'healthy', label: 'Healthy, protected' }, access: { checked: true, apps: [] } };
+  const rows = Object.fromEntries(L.authPolicyRows(x, null, { health: { Live: true, Ready: true } }));
+  assert.strictEqual(rows['Identity provider'], 'authentik (ForwardAuth)');
+  assert.strictEqual(rows['Traefik middlewares, in order'], 'wiki-authentik → default-headers@file');
+  assert.strictEqual(rows['Provider connectivity'], 'authentik answers and is ready');
+  assert.strictEqual(rows['Cloudflare Access'], 'No Access application covers it');
+  assert.strictEqual(rows.Configuration, 'Healthy, protected');
+  assert.strictEqual(Object.fromEntries(L.authPolicyRows({ authMode: 'layered' }, null, {}))['Identity provider'], 'authentik (ForwardAuth)');
+  assert.match(rows['Bot protection (Cloudflare Turnstile)'], /Not managed by DTC.*not sign-in/);
+});
+test('identity: an unprotected local route says so; unknown facts stay "not checked"', () => {
+  const rows = Object.fromEntries(L.authPolicyRows(null, { name: 'nas', hostnames: ['nas.lan'], publish: false }, {}));
+  assert.strictEqual(rows['Identity provider'], 'None in front of the application');
+  assert.strictEqual(rows['Provider connectivity'], 'Not used by this route');
+  assert.strictEqual(rows['Cloudflare Access'], 'Not used (not published through Cloudflare)');
+  assert.strictEqual(rows.Configuration, 'Not checked');
+  const down = Object.fromEntries(L.authPolicyRows({ authMode: 'authentik', publish: true, access: { checked: false, error: 'no token' } }, null, { health: { Live: false, Message: 'refused' } }));
+  assert.strictEqual(down['Provider connectivity'], 'Unreachable: refused');
+  assert.strictEqual(down['Cloudflare Access'], 'Not checked: no token');
+  const left = Object.fromEntries(L.authPolicyRows({ publish: false, access: { checked: true, apps: [{ name: 'old (stack)' }] } }, null, {}));
+  assert.strictEqual(left['Cloudflare Access'], 'Access application exists (old (stack))');
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 process.exit(failures.length ? 1 : 0);
