@@ -193,19 +193,19 @@ else {
       $level = [string](Invoke-PageScript $cdp "document.body.dataset.level")
       Test-Condition 'levels: a new browser profile starts at Intermediate' ($level -eq 'intermediate') $level
       $go = { param($hash, $ready) Open-Page $cdp "$base/#$hash"; Wait-PageCondition $cdp "document.readyState === 'complete' && window.TPMApp && ($ready)" 30 }
-      $ok = & $go 'explorer' "document.querySelectorAll('.xp-node').length >= 12 && document.querySelector('[data-xp-ready]')"
-      $nodes = [int](Invoke-PageScript $cdp "document.querySelectorAll('.xp-diagram .xp-node').length")
-      $offNodes = [int](Invoke-PageScript $cdp "document.querySelectorAll('.xp-diagram .xp-node.off').length")
-      $collapsed = [string](Invoke-PageScript $cdp "document.querySelector('.xp-lane.cloudflare.collapsed') ? document.querySelector('.xp-lane.cloudflare.collapsed').innerText : ''")
-      Test-Condition 'explorer: local only collapses the Cloudflare lane; the other cards render, unused ones marked' ($ok -and $nodes -eq 10 -and $offNodes -eq 3 -and $collapsed -match 'not used by this deployment') "nodes $nodes off $offNodes"
-      $tools = [string](Invoke-PageScript $cdp "document.querySelector('.xp-tools') ? document.querySelector('.xp-tools').innerText : ''")
-      Test-Condition 'explorer: Docker Desktop, Compose, socket proxy and the manager are shown apart from the path' ($tools -match 'Docker Desktop' -and $tools -match 'Docker Compose' -and $tools -match 'No request passes through them') ''
+      $ok = & $go 'explorer' "document.querySelectorAll('.xp-diagram .xp-node').length >= 6 && document.querySelector('[data-xp-ready]')"
+      $ids = @(Invoke-PageScript $cdp "[...document.querySelectorAll('.xp-diagram .xp-node')].map((b) => b.dataset.id)")
+      $notConf = [string](Invoke-PageScript $cdp "(document.querySelector('.xp-notconf') || {}).innerText || ''")
+      Test-Condition 'explorer: local only draws only the configured steps, no Cloudflare lane; the unused components are listed, not drawn' ($ok -and ($ids -join ',') -eq 'browser,traefik,router,middleware,service,network,app' -and -not [bool](Invoke-PageScript $cdp "!!document.querySelector('.xp-lane.cloudflare')") -and $notConf -match 'Cloudflare Tunnel' -and $notConf -match 'DNS') "nodes $($ids -join ',') | $notConf"
+      Test-Condition 'explorer: #explorer is the Overview page (one h1, no tabs), at its request flow' ([string](Invoke-PageScript $cdp "document.querySelector('main h1').textContent") -eq 'Overview' -and -not [bool](Invoke-PageScript $cdp "!!document.querySelector('.hub-tabs')")) ''
+      Test-Condition 'explorer: routes say Loaded (accepted by Traefik), not Verified' ([string](Invoke-PageScript $cdp "document.querySelector('.xp-node[data-id=router] .chip').textContent") -eq 'Loaded') ''
+      Test-Condition 'intermediate: the tools row (already summarized on the Docker card) appears only from Advanced' (-not [bool](Invoke-PageScript $cdp "!!document.querySelector('.xp-tools')")) ''
       $verifiedNodes = @(Invoke-PageScript $cdp "[...document.querySelectorAll('.xp-diagram .xp-node.ok')].map((b) => b.dataset.id)")
       Test-Condition 'explorer: only components with a real verification show the green "Verified" state' (@($verifiedNodes | Where-Object { $_ -notin 'traefik' }).Count -eq 0) ($verifiedNodes -join ',')
       if ($ScreenshotDir) { Save-PageScreenshot $cdp (Join-Path $ScreenshotDir 'explorer-intermediate-1366.png') }
       # Keyboard: focus the first card, move with the arrow keys, open with Enter.
       $null = Invoke-PageScript $cdp "document.querySelector('.xp-diagram .xp-node').focus(); true"
-      Send-Key $cdp 'ArrowRight'; Send-Key $cdp 'ArrowRight'; Send-Key $cdp 'ArrowRight'
+      Send-Key $cdp 'ArrowRight'
       $focused = [string](Invoke-PageScript $cdp "document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.id : ''")
       Send-Key $cdp 'Enter'
       $null = Wait-PageCondition $cdp "document.querySelector('#xp-detail-title')" 10
@@ -219,7 +219,8 @@ else {
       Test-Condition 'details: live evidence of the running instance is shown' ($d -match "$stack-traefik" -and $d -match 'API answers') ''
       $null = Invoke-PageScript $cdp "(() => { const s = document.querySelector('#xp-follow'); s.value = 'echo'; s.dispatchEvent(new Event('change')); })(); true"
       $null = Wait-PageCondition $cdp "document.querySelector('.xp-node[data-id=router] .xp-sub') && document.querySelector('.xp-node[data-id=router] .xp-sub').textContent.includes('svc-echo')" 10
-      Test-Condition 'follow: a followed service shows every hop, with the Cloudflare ones not used (local only)' ([int](Invoke-PageScript $cdp "document.querySelectorAll('.xp-diagram .xp-node').length") -eq 13) ''
+      $fids = @(Invoke-PageScript $cdp "[...document.querySelectorAll('.xp-diagram .xp-node')].map((b) => b.dataset.id)")
+      Test-Condition 'follow: a followed local service shows only its own hops (no Cloudflare, no DNS lookup, Docker destination)' (($fids -join ',') -eq 'browser,traefik,router,middleware,service,network,app' -and [string](Invoke-PageScript $cdp "document.querySelector('.xp-diagram').dataset.destination") -eq 'docker') ($fids -join ',')
       if ($ScreenshotDir) { Save-PageScreenshot $cdp (Join-Path $ScreenshotDir 'explorer-follow-service-1366.png') }
       $sub = [string](Invoke-PageScript $cdp "document.querySelector('.xp-node[data-id=app] .xp-sub').textContent")
       Test-Condition 'follow: choosing a service shows its router and backend on the path' ($sub -match "$stack-whoami:80") $sub
@@ -229,15 +230,21 @@ else {
       $null = Invoke-PageScript $cdp "[...document.querySelectorAll('.xp-toolbar button')].find((b) => b.getAttribute('aria-pressed') === 'true').click(); true"
       # Detail levels.
       $null = Invoke-PageScript $cdp "TPMUI.setLevel('beginner'); true"; Start-Sleep -Milliseconds 600
-      $null = & $go 'explorer' "document.querySelectorAll('.xp-node').length >= 12"
+      $null = & $go 'explorer' "document.querySelectorAll('.xp-diagram .xp-node').length >= 3 && document.querySelector('[data-xp-ready]')"
       $easy = [string](Invoke-PageScript $cdp "document.querySelector('main').innerText")
+      Test-Condition 'beginner: Traefik internals are folded into the Traefik step, and the page says so' ((@(Invoke-PageScript $cdp "[...document.querySelectorAll('.xp-diagram .xp-node')].map((b) => b.dataset.id)") -join ',') -eq 'browser,traefik,app' -and $easy -match 'Beginner view') ''
       $dimsShown = [bool](Invoke-PageScript $cdp "[...document.querySelectorAll('.dim-strip')].some((e) => e.checkVisibility())")
       Test-Condition 'beginner: plain names ("Your browser", "Your app"), no dimension strips, routes table hidden' ($easy -match 'Your browser' -and $easy -match 'Your app' -and -not $dimsShown -and $easy -notmatch 'Routes: router') ''
       if ($ScreenshotDir) { Save-PageScreenshot $cdp (Join-Path $ScreenshotDir 'explorer-beginner-1366.png') }
       $null = Invoke-PageScript $cdp "TPMUI.setLevel('advanced'); true"; Start-Sleep -Milliseconds 600
-      $null = & $go 'explorer' "document.querySelectorAll('.xp-node').length >= 12"
+      $null = & $go 'explorer' "document.querySelectorAll('.xp-diagram .xp-node').length >= 6 && document.querySelector('[data-xp-ready]')"
       $adv = [string](Invoke-PageScript $cdp "document.querySelector('main').innerText")
       Test-Condition 'advanced: routes (router -> middlewares -> service) and networking are shown' ($adv -match 'Routes: router' -and $adv -match 'svc-echo@file' -and $adv -match 'Attached containers' -and $adv -match "$stack-whoami") ''
+      $tools = [string](Invoke-PageScript $cdp "document.querySelector('.xp-tools') ? document.querySelector('.xp-tools').innerText : ''")
+      Test-Condition 'advanced: Docker Desktop, Compose, socket proxy and the manager are shown apart from the path' ($tools -match 'Docker Desktop' -and $tools -match 'Docker Compose' -and $tools -match 'No request passes through them') ''
+      $null = Invoke-PageScript $cdp "(() => { const s = document.querySelector('#xp-follow'); s.value = 'echo'; s.dispatchEvent(new Event('change')); })(); true"
+      $null = Wait-PageCondition $cdp "!!document.querySelector('.xp-node[data-mw]')" 10
+      Test-Condition 'advanced: following a service shows each middleware as its own step, in order' ((@(Invoke-PageScript $cdp "[...document.querySelectorAll('.xp-node[data-mw]')].map((b) => b.dataset.mw)") -join ',') -eq 'default-headers@file') ''
       $null = Invoke-PageScript $cdp "TPMUI.setLevel('expert'); true"; Start-Sleep -Milliseconds 600
       $null = & $go 'explorer/traefik' "document.querySelector('#xp-detail-title') && document.querySelector('[data-xp-ready]')"
       $null = Invoke-PageScript $cdp "[...document.querySelectorAll('main button')].find((b) => b.textContent.includes('Show the files')).click(); true"
@@ -250,7 +257,7 @@ else {
       $bad = @()
       foreach ($w in @(390, 820, 1366)) {
         Set-Viewport $cdp $w 900 -Mobile:($w -lt 800)
-        $null = & $go 'explorer' "document.querySelectorAll('.xp-node').length >= 12"
+        $null = & $go 'explorer' "document.querySelectorAll('.xp-diagram .xp-node').length >= 6"
         Start-Sleep -Milliseconds 300
         $ov = [int](Invoke-PageScript $cdp "document.documentElement.scrollWidth - window.innerWidth")
         if ($ov -gt 1) { $bad += "$w px overflows by $ov px" }
@@ -258,20 +265,25 @@ else {
       }
       Set-Viewport $cdp 1366 900
       Test-Condition 'responsive: the Explorer fits 390 / 820 / 1366 px without horizontal scrolling' ($bad.Count -eq 0) ($bad -join '; ')
-      $null = & $go 'explorer' "document.querySelectorAll('.xp-node').length >= 12"
+      $null = & $go 'explorer' "document.querySelectorAll('.xp-diagram .xp-node').length >= 6"
       $unnamed = @(Invoke-PageScript $cdp "[...document.querySelectorAll('button, a[href], select, input')].filter((e) => e.checkVisibility() && !(e.getAttribute('aria-label') || e.textContent.trim() || (e.id && document.querySelector('label[for=' + JSON.stringify(e.id) + ']')) || e.closest('label'))).map((e) => e.outerHTML.slice(0, 80))")
       $h1 = [int](Invoke-PageScript $cdp "document.querySelectorAll('main h1').length")
       Test-Condition 'accessibility: every control is named, one h1, the diagram is a labelled group' ($unnamed.Count -eq 0 -and $h1 -eq 1 -and [bool](Invoke-PageScript $cdp "!!document.querySelector('.xp-diagram[role=group][aria-label]')")) ($unnamed -join ' | ')
-      $null = & $go 'overview' "document.querySelector('.tiles') && document.querySelector('.xp-mini .xp-diagram')"
-      $ovText = [string](Invoke-PageScript $cdp "document.querySelector('main').innerText")
-      Test-Condition 'overview: small diagram and the quick actions (view infrastructure, add, publish, dashboard, check health)' ([bool](Invoke-PageScript $cdp "!!document.querySelector('.xp-mini .xp-diagram.compact')") -and $ovText -match 'View infrastructure' -and $ovText -match 'Add application' -and $ovText -match 'Publish service' -and $ovText -match 'Open Traefik dashboard' -and $ovText -match 'Check health') ''
-      if ($ScreenshotDir) { Save-PageScreenshot $cdp (Join-Path $ScreenshotDir 'overview-mini-diagram-1366.png') }
-      $null = Invoke-PageScript $cdp "document.querySelector('.xp-mini .xp-node[data-id=network]').click(); true"
-      $ok = Wait-PageCondition $cdp "location.hash === '#explorer/network' && document.querySelector('#xp-detail-title')" 15
-      Test-Condition 'overview: selecting a component in the small diagram opens it in the Explorer' $ok ''
+      # The Overview: one status, three foundations, figures, one Verify button, the request flow on the same page.
+      $null = & $go 'overview' "document.querySelectorAll('.fd-card').length === 3 && document.querySelector('[data-xp-ready]')"
+      $ov = Invoke-PageScript $cdp "JSON.stringify({ cards: [...document.querySelectorAll('.fd-card')].map((c) => c.dataset.foundation + ':' + c.dataset.tone + ':' + c.querySelector('.chip').textContent), status: document.querySelector('.overview-status').dataset.coreState, docker: document.querySelector('[data-foundation=docker]').innerText, traefik: document.querySelector('[data-foundation=traefik]').innerText, supporting: [...document.querySelectorAll('[data-supporting]')].map((x) => x.dataset.supporting), verify: [...document.querySelectorAll('main button, main a')].filter((b) => /^(verify|check health)/i.test(b.textContent.trim()) && b.checkVisibility()).map((b) => b.textContent.trim()), rows: document.querySelectorAll('.app-row').length, text: document.querySelector('main').innerText })" | ConvertFrom-Json
+      Test-Condition 'overview: three foundation cards (Docker, Traefik, cloudflared); a local-only cloudflared is neutral "Local only"; the core status is healthy' (($ov.cards -join ',') -match '^docker:ok:Engine answering,traefik:ok:.*,cloudflared:neutral:Local only$' -and $ov.status -eq 'ok') ($ov.cards -join ',')
+      Test-Condition 'overview: Docker keeps the engine apart from the infrastructure container count; the socket proxy is its supporting component' ($ov.docker -match 'Answering' -and $ov.docker -match 'Infrastructure containers\s+2 of 2 running' -and ($ov.supporting -join ',') -eq 'socket-proxy') $ov.docker
+      Test-Condition 'overview: Traefik shows its loaded routes' ($ov.traefik -match 'Routes\s+1 of 1 loaded') $ov.traefik
+      Test-Condition 'overview: exactly one verification button; no application list (counts and a link to Applications instead)' (($ov.verify -join '|') -eq 'Verify end to end' -and $ov.rows -eq 0 -and [bool](Invoke-PageScript $cdp "!!document.querySelector('[data-figure=apps] a[href=""#applications""]')")) ($ov.verify -join '|')
+      Test-Condition 'overview: quick actions (add, publish, Traefik dashboard) and the request flow on the same page' ($ov.text -match 'Add application' -and $ov.text -match 'Publish service' -and $ov.text -match 'Open Traefik dashboard' -and $ov.text -match 'Request flow') ''
+      if ($ScreenshotDir) { Save-PageScreenshot $cdp (Join-Path $ScreenshotDir 'overview-1366.png') }
+      $null = Invoke-PageScript $cdp "document.querySelector('[data-foundation=traefik] .fd-more').click(); true"
+      $ok = Wait-PageCondition $cdp "location.hash === '#overview' && document.querySelector('#xp-detail-title') && document.querySelector('#xp-detail-title').textContent.includes('Traefik')" 15
+      Test-Condition 'overview: a foundation card opens its component in the request flow on the same page' $ok ''
       # The backend stops: the path is blocked at the application.
       $null = Invoke-Docker stop "$stack-whoami"
-      $null = & $go 'explorer' "document.querySelectorAll('.xp-node').length >= 12"
+      $null = & $go 'explorer' "document.querySelectorAll('.xp-diagram .xp-node').length >= 6"
       $null = Wait-PageCondition $cdp "document.querySelector('.xp-node[data-id=app].err')" 15
       $blockedText = [string](Invoke-PageScript $cdp "document.querySelector('.callout.err') ? document.querySelector('.callout.err').innerText : ''")
       Test-Condition 'failure: a stopped backend marks the application as a problem and explains where requests stop' ([bool](Invoke-PageScript $cdp "!!document.querySelector('.xp-node[data-id=app].err')") -and $blockedText -match 'needs attention') $blockedText

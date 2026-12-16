@@ -161,5 +161,26 @@
     if (!host.childElementCount) fill(host, h('p', { class: 'muted' }, 'Reading core infrastructure and application states…'));
     return reload(false);
   };
+  // The Applications card alone, on the Applications page: the Overview shows only counts and exceptions, so starting,
+  // stopping, logs and the expected state live here. openId (#applications/<id>) expands that application and scrolls to it.
+  P.healthApps = async (host, ctx, openId) => {
+    let data = null;
+    const render = () => { if (host.isConnected && data) fill(host, appsCard(data, reload)); };
+    async function reload(fresh) {
+      if (fresh || !data) {
+        try { data = await api('GET', `/api/health${fresh ? '?fresh=1' : ''}`); } catch (e) { if (host.isConnected) fill(host, h('div', { class: 'callout err' }, h('p', null, `Application states are not available: ${e.message}`))); return null; }
+      }
+      render();
+      return data;
+    }
+    if (openId) { view.open[openId] = true; view.filter = 'all'; }
+    if (!host.childElementCount) fill(host, h('p', { class: 'muted' }, 'Reading application states…'));
+    const r = await reload(false);
+    if (openId && host.isConnected) {
+      const row = [...host.querySelectorAll('.app-row')].find((x) => x.dataset.app === openId);
+      if (row) { row.scrollIntoView({ block: 'center' }); row.classList.add('flash'); }
+    }
+    return r;
+  };
   P.healthView = view;
 })();

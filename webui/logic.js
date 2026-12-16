@@ -877,7 +877,7 @@
       lines: [
         ['State', traefik ? traefik.detail : 'Not checked'],
         ['Routes', !infra ? 'Reading…' : !routers.length ? 'No enabled service yet' : `${loaded} of ${routers.length} loaded${broken ? ` · ${broken} with errors` : ''}${missing ? ` · ${missing} not loaded` : ''}`],
-        ['Dashboard', dash.publicUrl ? `Local, and a public route is configured (${String(dash.publicUrl).replace(/^https:\/\//, '').replace(/\/dashboard\/$/, '')})` : 'Local only (this PC)'],
+        ['Dashboard', dash.publicUrl ? `Local, and a public route is configured (${String(dash.publicUrl).replace(/^https:\/\//, '')})` : 'Local only (this PC)'],
       ],
       supporting: [],
     };
@@ -926,7 +926,7 @@
     if (overview && overview.upgrade && overview.upgrade.state === 'available') out.push({ id: 'upgrade', tone: 'info', action: 'upgrade', text: `Newer application files are available (${overview.upgrade.installedVersion} → ${overview.upgrade.sourceVersion}): preview the upgrade.` });
     if (overview && overview.installed && overview.services && overview.services.total === 0) out.push({ id: 'first-service', tone: 'info', text: 'Add your first application or service.', target: 'add' });
     if (isTunnel(overview) && opts.cloudflareReady && !(overview.dashboard && overview.dashboard.enabled)) out.push({ id: 'publish-dashboard', tone: 'info', text: 'Publish the Traefik dashboard to test the whole public path.', target: 'dashboard' });
-    if (overview && overview.installed && !opts.verified) out.push({ id: 'verify', tone: 'info', action: 'verify', text: 'Not verified end to end in this session.' });
+    if (overview && overview.installed && !opts.verified) out.push({ id: 'verify', tone: 'info', action: 'verify', text: 'Not verified end to end in this session: use Verify end to end at the top of this page.' });
     return out.map((x, i) => ({ ...x, i })).sort((a, b) => (TONE_ORDER[a.tone] ?? 2) - (TONE_ORDER[b.tone] ?? 2) || a.i - b.i).map(({ i, ...x }) => x);
   }
 

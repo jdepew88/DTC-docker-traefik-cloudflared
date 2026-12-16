@@ -18,17 +18,21 @@
   const authorityText = (a) => (a ? `${a.label}${a.confidence === 'likely' ? ' (likely)' : a.confidence === 'confirmed' ? ' (confirmed by its API)' : ''}` : 'Unknown');
   const reviewed = (label, onChange) => { const b = h('input', { type: 'checkbox' }); b.addEventListener('change', () => onChange(b.checked)); return h('label', { class: 'check' }, b, h('span', null, label)); };
 
-  P.applications = async (main, ctx) => {
+  P.applications = async (main, ctx, sub) => {
     const s = ctx.state;
     if (!s.setup) await ctx.refresh();
     if (!s.setup.installed) { fill(main, head('Applications', 'Available after the installation.')); return; }
     fill(main, head('Applications', 'Reading Docker and the registries…'));
     let data;
     try { data = await api('GET', '/api/applications'); } catch (e) { fill(main, head('Applications', ''), h('div', { class: 'callout err' }, h('p', null, e.message))); return; }
-    const reload = () => P.applications(main, ctx);
+    const reload = () => P.applications(main, ctx, sub);
+    // Running state, start / stop, logs and the expected state of every application (webui\health.js). It moved here
+    // from the Overview, which only counts applications and links to the one that needs attention (#applications/<id>).
+    const runtime = h('div', { class: 'health-host', id: 'applications-runtime' });
     fill(main,
       head('Applications', 'Everything DTC installed, integrates or watches, and what else runs on this Docker engine. Nothing changes until you review and approve it.',
         h('button', { type: 'button', class: 'btn', onclick: (e) => withBusy(e.currentTarget, reload) }, icon('refresh'), 'Refresh')),
+      runtime,
       addSection(data),
       h('section', { class: 'card', 'aria-labelledby': 'apps-known' }, h('h2', { id: 'apps-known' }, 'Your applications'),
         h('div', { class: 'chips' }, Object.entries(data.modes || {}).map(([k, v]) => h('span', { title: v.summary }, modeChip(k)))),
@@ -39,6 +43,7 @@
         arr(data.unmanaged).length ? h('div', { class: 'disc-list', id: 'apps-unmanaged' }, arr(data.unmanaged).map((u) => unmanagedCard(u, data.proxyNetwork, reload))) : h('p', { class: 'empty' }, 'Nothing else runs on this engine.')),
       managersSection(reload),
       gate('expert', technical([JSON.stringify(data, null, 2)], 'Applications registry view (contract version ' + data.contractVersion + ')')));
+    if (P.healthApps) await P.healthApps(runtime, ctx, sub || '');
   };
 
   // Optional, read-only Portainer / Arcane connectors: more precise ownership and drift; never required.

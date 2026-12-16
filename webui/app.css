@@ -232,6 +232,43 @@ main:focus { outline: none; }
 .tile .tile-label { font-size: .78rem; color: var(--muted); display: flex; align-items: center; gap: .4rem; }
 .tile .tile-value { font-size: 1.05rem; font-weight: 650; overflow-wrap: anywhere; }
 .tile .tile-sub { font-size: .83rem; color: var(--muted); overflow-wrap: anywhere; }
+/* Overview: one status, three foundations, key figures (not status tiles), one attention list. */
+.overview-status { display: flex; flex-direction: column; gap: .2rem; padding: .8rem 1rem; margin-bottom: 1rem; border: 1px solid var(--border); border-left-width: 4px; border-radius: var(--radius); background: var(--surface); }
+.overview-status.ok { border-left-color: var(--ok); }
+.overview-status.warn { border-left-color: var(--warn); }
+.overview-status.err { border-left-color: var(--err); }
+.overview-status p { margin: 0; }
+.ov-status-main { display: flex; align-items: center; gap: .6rem; }
+.ov-status-main h2 { margin: 0; font-size: 1.05rem; }
+.foundation { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: .9rem; margin-bottom: 1rem; }
+.fd-card { margin: 0; display: flex; flex-direction: column; gap: .5rem; min-width: 0; border-top-width: 3px; }
+.fd-card.ok { border-top-color: var(--ok); }
+.fd-card.live { border-top-color: var(--live); }
+.fd-card.warn { border-top-color: var(--warn); }
+.fd-card.err { border-top-color: var(--err); }
+.fd-head { display: flex; align-items: center; gap: .6rem; }
+.fd-head h3 { margin: 0; font-size: 1rem; }
+.fd-head .chip { margin-left: auto; }
+.fd-lines { margin: 0; display: grid; gap: .35rem; }
+.fd-lines div { display: grid; grid-template-columns: minmax(7.5rem, auto) minmax(0, 1fr); gap: .6rem; }
+.fd-lines dt { color: var(--muted); font-size: .82rem; }
+.fd-lines dd { margin: 0; font-size: .86rem; overflow-wrap: anywhere; }
+.fd-support { border-top: 1px dashed var(--border); padding-top: .45rem; }
+.fd-support p { margin: 0; font-size: .84rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem; }
+.fd-support .dot { align-self: center; }
+.fd-role { flex-basis: 100%; }
+.fd-more { margin-top: auto; }
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .75rem; margin-bottom: 1rem; }
+.figure { display: flex; flex-direction: column; gap: .15rem; padding: .55rem .8rem; border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; }
+.figure-label { font-size: .78rem; color: var(--muted); display: flex; align-items: center; gap: .4rem; }
+.figure-value { font-weight: 650; overflow-wrap: anywhere; }
+.figure-sub { font-size: .82rem; color: var(--muted); overflow-wrap: anywhere; }
+.figure.err .figure-value { color: var(--err); }
+.ov-attention .checks li { flex-wrap: wrap; }
+.ov-attention-link { margin-left: auto; padding-left: .8rem; white-space: nowrap; }
+details.card > summary { cursor: pointer; list-style-position: inside; }
+details.card > summary h2 { display: inline; font-size: 1rem; margin: 0; }
+.app-row.flash { box-shadow: 0 0 0 2px var(--accent-soft); }
 
 /* --- Controls -------------------------------------------------------------------------------------------------------- */
 .btn {
@@ -511,6 +548,20 @@ dialog::backdrop { background: rgba(5, 8, 12, .65); }
 .xp-diagram.compact .xp-lane { padding: 1.1rem .6rem .6rem; }
 .xp-diagram.compact .xp-wire { flex-basis: 18px; }
 .xp-tools { margin-top: 1.4rem; }
+/* Side calls that are not hops: the DNS lookup (from the browser) and the ForwardAuth question (from Traefik). */
+.xp-item { align-items: flex-start; }
+.xp-item > .xp-wire { margin-top: 2.6rem; }
+.xp-stack { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.xp-side { display: flex; flex-direction: column; align-items: flex-start; margin-left: 1.5rem; }
+.xp-side-wire { display: block; width: 0; height: 14px; border-left: 2px dashed var(--border-strong); margin-left: .9rem; }
+.xp-side-label { font-size: .72rem; color: var(--muted); margin: .15rem 0 .3rem; max-width: 180px; line-height: 1.25; }
+.xp-node.side { border-style: dashed; width: 180px; min-height: 4.4rem; }
+.xp-side.lookup .xp-side-wire { border-left-color: color-mix(in srgb, #f38020 55%, var(--border-strong)); }
+.xp-side.auth .xp-side-wire { border-left-color: color-mix(in srgb, var(--accent) 60%, var(--border-strong)); }
+.xp-node[data-mw] { width: 170px; }
+.xp-notes { margin-top: .8rem; }
+.xp-notes p { margin: .25rem 0; }
+.xp-section > .card-head h2 { margin: 0; }
 .xp-tools h2 { font-size: 1rem; margin: 0; }
 .xp-tool-list { list-style: none; padding: 0; margin: .6rem 0 0; display: flex; flex-wrap: wrap; gap: .6rem; }
 .xp-node.tool { border-style: dashed; }
@@ -574,6 +625,9 @@ dialog::backdrop { background: rgba(5, 8, 12, .65); }
   .xp-row { flex-direction: column; align-items: stretch; flex-wrap: nowrap; row-gap: 0; }
   .xp-item { flex-direction: column; align-items: stretch; }
   .xp-node { width: 100%; }
+  .xp-stack, .xp-side { align-items: stretch; }
+  .xp-node.side, .xp-node[data-mw] { width: 100%; }
+  .xp-item > .xp-wire { margin-top: 3px; }
   .xp-wire { flex: 0 0 18px; width: 2px; height: 18px; margin: 3px 0 3px 1.9rem; }
   .xp-wire::after { right: auto; left: -4px; top: auto; bottom: -2px; border: 5px solid transparent; border-top: 6px solid var(--border-strong); border-bottom: 0; }
   .xp-wire .packet { left: -3px; top: 0; animation-name: xp-packet-v; }

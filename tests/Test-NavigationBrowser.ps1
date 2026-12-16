@@ -106,7 +106,8 @@ JSON.stringify({
   $deep = @(
     @('#install/echo', '#applications', '#catalog'),
     @('#apps/whoami', '#applications', '#apps'),
-    @('#explorer', '#overview', '#explorer'),
+    @('#explorer', '#overview', ''),
+    @('#explorer/traefik', '#overview', ''),
     @('#discover', '#applications', '#add'),
     @('#routing', '#services', ''),
     @('#setup', '#settings', '')
@@ -117,7 +118,11 @@ JSON.stringify({
     $s = Get-NavState
     if ($s.hash -ne $d[0] -or (@($s.rail) -join ',') -ne $d[1] -or (@($s.tab) -join ',') -ne $d[2]) { $null = $bad.Add("$($d[0]): hash=$($s.hash) rail=$(@($s.rail) -join ',') tab=$(@($s.tab) -join ',')") }
   }
-  Test-Condition 'deep links: #install/<app>, #apps/<name>, #explorer, #discover, #routing and #setup keep their address and highlight their hub' (-not $bad.Count) ($bad -join ' | ')
+  Test-Condition 'deep links: #install/<app>, #apps/<name>, #explorer, #explorer/<component>, #discover, #routing and #setup keep their address and highlight their hub' (-not $bad.Count) ($bad -join ' | ')
+  # The Explorer is a section of the one Overview page: #explorer opens the Overview (no tabs) at its request flow.
+  Open-Route '#explorer'
+  $okX = Wait-PageCondition $cdp "!!document.querySelector('#main h1') && document.querySelector('#main h1').textContent === 'Overview' && !!document.querySelector('#overview-flow') && !document.querySelector('#main .hub-tabs')" 30
+  Test-Condition 'overview: one page without tabs; #explorer opens it at the request flow' $okX (Js "JSON.stringify({ h1: (document.querySelector('#main h1') || {}).textContent, tabs: !!document.querySelector('#main .hub-tabs'), flow: !!document.querySelector('#overview-flow') })")
   Open-Route '#install/echo'
   Shot 'nav-install-deeplink-1920'
 
@@ -139,17 +144,17 @@ JSON.stringify({
   Test-Condition 'history: Forward goes to the tab again' ((Get-NavState).hash -eq '#catalog') ''
 
   # --- Keyboard: the tabs come right after the sidebar and before the page content ------------------------------
-  Open-Route '#overview'
+  Open-Route '#applications'
   $order = Js @"
 (() => {
   const f = Array.from(document.querySelectorAll('a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])'))
     .filter((e) => e.offsetParent !== null || e.getClientRects().length);
   const tabs = f.filter((e) => e.closest('.hub-tabs'));
   const firstPage = f.find((e) => e.closest('#main .page'));
-  return tabs.length === 2 && (!firstPage || f.indexOf(tabs[1]) < f.indexOf(firstPage)) && tabs.every((t) => t.tabIndex === 0);
+  return tabs.length === 5 && (!firstPage || f.indexOf(tabs[4]) < f.indexOf(firstPage)) && tabs.every((t) => t.tabIndex === 0);
 })()
 "@
-  Test-Condition 'keyboard: the Overview tabs (Summary, Infrastructure) are focusable and come before the page content' ($order -eq $true) ''
+  Test-Condition 'keyboard: the Applications tabs are focusable and come before the page content' ($order -eq $true) ''
 
   # --- Single highlighted entry; level switch keeps the hub ------------------------------------------------------
   Open-Route '#catalog?level=expert'

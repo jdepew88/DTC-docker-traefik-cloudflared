@@ -701,7 +701,7 @@ test('overview: Traefik card separates loaded routes from errors and from a conf
   const infra = { mode: 'tunnel', components: [], flows: [{ enabled: true, router: { status: 'enabled' } }, { enabled: true, router: { status: 'disabled' } }, { enabled: true, router: null }, { enabled: false }] };
   const tr = L.foundationCards(core(), { mode: 'tunnel', dashboard: { publicUrl: 'https://tr.example.com/dashboard/' } }, infra)[1];
   assert.strictEqual(tr.lines[1][1], '1 of 3 loaded · 1 with errors · 1 not loaded');
-  assert.match(tr.lines[2][1], /public route is configured \(tr\.example\.com\)/);
+  assert.match(tr.lines[2][1], /public route is configured \(tr\.example\.com\/dashboard\/\)/);
   assert.doesNotMatch(tr.lines[2][1], /verified/i);
 });
 test('overview: figures count published services and application availability (stopped on purpose is not a problem)', () => {

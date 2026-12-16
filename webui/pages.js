@@ -14,74 +14,7 @@
   const notInstalled = (ctx, what) => h('div', { class: 'callout warn' }, h('p', null, `${what} is available after the installation. `), h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => ctx.navigate('setup') }, 'Go to the setup journey')));
   const cfReady = (s) => !!(s && s.cloudflare.tokenStored && s.cloudflare.tokenReadable && s.cloudflare.accountId && s.cloudflare.tunnelId);
 
-  // --- Overview ----------------------------------------------------------------------------------------------------------
-  P.overview = async (main, ctx) => {
-    const s = ctx.state;
-    fill(main, head('Operate', 'Overview', 'The health of this deployment and how requests reach your apps.'), h('p', { class: 'muted' }, 'Loading…'));
-    const o = s.overview = await api('GET', '/api/overview');
-    if (!o.installed) { fill(main, head('Operate', 'Overview', ''), notInstalled(ctx, 'The overview')); return; }
-    const st = o.status; const c = {}; arr(st.stack.Containers).forEach((x) => { c[x.Role] = x; });
-    const roles = o.mode === 'tunnel' ? ['traefik', 'socket-proxy', 'cloudflared'] : ['traefik', 'socket-proxy'];
-    const running = roles.filter((r) => c[r] && c[r].State === 'running').length;
-    const healthy = running === roles.length && st.stack.TraefikApi && !o.warnings.length;
-    const tunnelState = !o.tunnel ? 'neutral' : o.tunnel.status === 'healthy' || o.tunnel.connections > 0 ? 'ok' : 'err';
-    const cstate = (r) => (!c[r] ? 'neutral' : c[r].State === 'running' ? (c[r].Health && c[r].Health !== 'healthy' ? 'warn' : 'ok') : 'err');
-    const tile = (label, ic, value, sub, st2) => h('div', { class: 'tile' }, h('span', { class: 'tile-label' }, icon(ic), label, st2 ? h('span', { class: `dot ${st2}` }) : null), h('span', { class: 'tile-value' }, value), sub ? h('span', { class: 'tile-sub' }, sub) : null);
-    const dash = o.dashboard || {};
-    const nodes = o.mode === 'tunnel'
-      ? [{ title: 'Visitor', sub: 'browser', icon: 'user' }, { title: 'Cloudflare', sub: arr(o.domains).map((d) => d.name).join(', ') || 'edge', icon: 'cloud', state: 'neutral' },
-        { title: 'Tunnel', sub: o.tunnel ? `${o.tunnel.name}: ${o.tunnel.status}` : 'not checked', icon: 'tunnel', state: tunnelState },
-        { title: 'cloudflared', sub: c.cloudflared ? c.cloudflared.State : 'missing', icon: 'box', state: cstate('cloudflared') },
-        { title: 'Traefik', sub: `127.0.0.1:${st.instance.httpPort}`, icon: 'route', state: st.stack.TraefikApi ? 'ok' : cstate('traefik') === 'ok' ? 'warn' : 'err' },
-        { title: 'Your apps', sub: `${o.services.enabled} enabled`, icon: 'server' }]
-      : [{ title: 'Browser', sub: 'this PC', icon: 'monitor' }, { title: 'Traefik', sub: `127.0.0.1:${st.instance.httpPort}`, icon: 'route', state: st.stack.TraefikApi ? 'ok' : 'err' }, { title: 'Your apps', sub: `${o.services.enabled} enabled`, icon: 'server' }];
-    const links = o.mode === 'tunnel' ? [{ label: 'HTTPS' }, { label: 'tunnel', state: tunnelState === 'ok' ? 'ok' : tunnelState === 'err' ? 'err' : '' }, { label: '' }, { label: 'http :80' }, { label: 'by hostname' }] : [{ label: 'http' }, { label: 'by hostname' }];
-    const actions = [];
-    if (o.mode === 'tunnel' && !dash.enabled && cfReady(s.setup || st)) actions.push(['Publish the Traefik dashboard to test the whole path', 'dashboard']);
-    if (o.services.total === 0) actions.push(['Add your first service', 'services']);
-    if (o.upgrade && o.upgrade.state === 'available') actions.push([`Newer application files are available (${o.upgrade.installedVersion} → ${o.upgrade.sourceVersion}): preview the upgrade`, 'upgrade']);
-    if (!s.verify) actions.push(['Run the end-to-end verification', 'verify']);
-    // Core infrastructure and the application overview (webui\health.js) load after the page, like the diagram.
-    const healthHost = h('div', { class: 'health-host', id: 'overview-health' });
-    if (P.healthCards) P.healthCards(healthHost, ctx);
-    const verifyBox = h('div', { id: 'overview-verify' }, s.verify ? window.TPMPages.renderVerification(ctx, s.verify) : null);
-    // The diagram and the container-manager link load after the page: the overview never waits for them.
-    const miniHost = h('div', { class: 'xp-mini' }, U.topology(nodes, links));
-    const managerHost = h('span', { class: 'manager-link' });
-    if (P.explorerMini) P.explorerMini(miniHost, ctx).then((m) => { const cm = m && arr(m.containerManagers)[0]; if (cm && managerHost.isConnected) fill(managerHost, h('a', { class: 'btn', href: cm.url, target: '_blank', rel: 'noopener noreferrer' }, icon('box'), `Open ${cm.kind === 'portainer' ? 'Portainer' : cm.kind === 'arcane' ? 'Arcane' : cm.kind}`)); });
-    fill(main,
-      head('Operate', 'Overview', null, h('button', { type: 'button', class: 'btn', onclick: (e) => withBusy(e.currentTarget, () => P.overview(main, ctx)) }, icon('refresh'), 'Refresh')),
-      h('div', { class: 'tiles' },
-        tile('Deployment', 'pulse', healthy ? 'Healthy' : 'Needs attention', o.mode === 'tunnel' ? 'Cloudflare Tunnel' : 'Local only', healthy ? 'ok' : 'warn'),
-        tile('Containers', 'box', `${running} of ${roles.length} running`, roles.map((r) => (c[r] ? c[r].Name : r)).join(', '), running === roles.length ? 'ok' : 'err'),
-        o.mode === 'tunnel' ? tile('Tunnel', 'tunnel', o.tunnel ? o.tunnel.status : 'Not checked', o.tunnel ? `${o.tunnel.connections} connection(s) · ${o.tunnel.name}` : 'Connect Cloudflare to check', tunnelState) : null,
-        tile('Authorized domains', 'globe', arr(o.domains).map((d) => d.name).join(', ') || 'None', o.mode === 'tunnel' ? 'Services publish only under these' : 'Not needed locally'),
-        tile('Traefik dashboard', 'gauge', dash.enabled ? 'Public + local' : 'Local', dash.enabled ? dash.publicUrl : dash.localUrl, dash.enabled ? 'ok' : null),
-        tile('Published services', 'list', `${o.services.published} published`, `${o.services.enabled} enabled of ${o.services.total}`)),
-      h('div', { class: 'quick-actions', role: 'group', 'aria-label': 'Quick actions' },
-        h('a', { class: 'btn primary', href: '#explorer' }, icon('network'), 'View infrastructure'),
-        h('a', { class: 'btn', href: '#catalog' }, icon('plus'), 'Add application'),
-        h('a', { class: 'btn', href: '#discover' }, icon('globe'), 'Publish service'),
-        h('a', { class: 'btn', href: dash.localUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('gauge'), 'Open Traefik dashboard'),
-        managerHost,
-        h('button', { type: 'button', class: 'btn', onclick: (e) => verify(e.currentTarget) }, icon('pulse'), 'Check health')),
-      healthHost,
-      h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', null, 'Request flow'), help('reverse-proxy', 'Reverse proxy'), h('span', { class: 'grow' }),
-        dash.enabled ? ext(dash.publicUrl, 'Public dashboard') : null, h('a', { href: '#explorer' }, 'Explore')), miniHost),
-      o.warnings.length || actions.length ? h('section', { class: 'card' }, h('h2', null, 'Needs attention'),
-        h('ul', { class: 'checks' }, o.warnings.map((w) => checkItem('warn', w)), actions.map(([text, target]) => h('li', null, h('span', { class: 'ci neutral' }, icon('chevron')),
-          h('span', null, h('a', { href: target === 'verify' || target === 'upgrade' ? '#overview' : `#${target}`,
-            onclick: target === 'verify' ? (e) => { e.preventDefault(); verify(e.currentTarget); } : target === 'upgrade' ? (e) => { e.preventDefault(); window.TPMPages.previewUpgrade(ctx, o.path, null); } : null }, text)))))) : null,
-      h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', null, 'Verification'), h('span', { class: 'grow' }),
-        h('button', { type: 'button', class: 'btn small', onclick: (e) => verify(e.currentTarget) }, icon('pulse'), 'Verify now')),
-        h('p', { class: 'muted small' }, 'Checks each component on its own: containers, tunnel, local dashboard, routing, DNS and Access.'), verifyBox),
-      h('section', { class: 'card' }, h('h2', null, 'Recent changes'), o.recent.length ? h('ul', { class: 'checks' }, o.recent.map((line) => {
-        const m = /^(\S+)\s+(\S+)\s*(.*)$/.exec(line) || [line, '', line, ''];
-        return h('li', null, h('span', { class: 'ci neutral' }, icon('clock')), h('span', null, h('strong', null, m[2]), h('span', { class: 'msg' }, m[3]), h('span', { class: 'why' }, m[1].replace('T', ' '))));
-      })) : h('p', { class: 'muted' }, 'No changes recorded yet.')),
-      technical([JSON.stringify(o, null, 2)], 'Raw overview data', 'expert'));
-    async function verify(btn) { await withBusy(btn, async () => { await window.TPMPages.runVerify(ctx); fill($('#overview-verify'), window.TPMPages.renderVerification(ctx, s.verify)); }); }
-  };
+  // The Overview (with the Infrastructure Explorer) lives in webui\overview.js.
 
   // --- Services ------------------------------------------------------------------------------------------------------------
   const KINDS = {

@@ -106,6 +106,7 @@ $ManagedFiles = @(
   'webui\backend.js',
   'webui\brands.js',
   'webui\explorer.js',
+  'webui\overview.js',
   'lib\Infrastructure.psm1',
   'lib\DockerDiscovery.psm1',
   'lib\ServiceHealth.psm1',

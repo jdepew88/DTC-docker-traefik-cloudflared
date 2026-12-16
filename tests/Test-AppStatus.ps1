@@ -364,12 +364,21 @@ networks:
         Set-Viewport $cdp 1366 900
         Open-Page $cdp $ui.LaunchUrl
         $null = Wait-PageCondition $cdp "document.readyState === 'complete' && window.TPMApp && document.querySelector('main h1')" 30
+        # Overview: the core model decides the status; applications appear only as counts and actionable exceptions.
         Open-Page $cdp "$base/#overview"
-        $ready = Wait-PageCondition $cdp "document.querySelector('.health-core') && document.querySelectorAll('.app-row').length >= 9" 40
-        $coreText = [string](Invoke-PageScript $cdp "document.querySelector('.health-core').innerText")
-        $chips = [string](Invoke-PageScript $cdp "JSON.stringify([...document.querySelectorAll('.app-row')].map((r) => [r.querySelector('strong').textContent, r.dataset.state, r.querySelector('.chip').className]))")
-        Test-Condition 'browser: Overview shows Core infrastructure and Applications; stopped rows are neutral grey, not red' ($ready -and $coreText -match 'Core infrastructure' -and $chips -match '"fx-stopped","stopped","chip neutral"' -and $chips -match '"fx-crash","failed","chip err"') $chips
+        $ready = Wait-PageCondition $cdp "document.querySelectorAll('.fd-card').length === 3 && !!document.querySelector('.overview-status[data-core-state]:not([data-core-state=\"\"])') && !!document.querySelector('[data-figure=apps] .figure-sub')" 40
+        $ov = Invoke-PageScript $cdp "JSON.stringify({ state: document.querySelector('.overview-status').dataset.coreState, traefik: document.querySelector('[data-foundation=traefik]').dataset.tone, items: [...document.querySelectorAll('[data-attention]')].map((l) => l.dataset.attention + '|' + ((l.querySelector('a') || {}).getAttribute ? l.querySelector('a').getAttribute('href') : '')), text: document.querySelector('.ov-attention') ? document.querySelector('.ov-attention').innerText : '', apps: document.querySelector('[data-figure=apps]').innerText, rows: document.querySelectorAll('.app-row').length })" | ConvertFrom-Json
+        Test-Condition 'browser: Overview status comes from the core (the never-started Traefik), not from applications' ($ready -and $ov.state -eq 'failed' -and $ov.traefik -eq 'err' -and (@($ov.items) -join ' ') -match 'core-traefik\|#diagnostics') (@($ov.items) -join ' ')
+        Test-Condition 'browser: Needs attention lists the crashed application with a link to it, never the intentionally stopped ones' ((@($ov.items) -join ' ') -match 'app-[^|]*\|#applications/' -and $ov.text -match 'fx-crash' -and $ov.text -notmatch 'fx-stopped' -and $ov.rows -eq 0) $ov.text
+        Test-Condition 'browser: the Applications figure counts stopped applications as stopped on purpose' ($ov.apps -match 'stopped on purpose' -and $ov.apps -match 'need attention') $ov.apps
         if ($ScreenshotDir) { Save-PageScreenshot $cdp (Join-Path $ScreenshotDir 'overview-health-1366.png') }
+        $crash = [string](Invoke-PageScript $cdp "[...document.querySelectorAll('[data-attention] a')].map((a) => a.getAttribute('href')).find((x) => x.startsWith('#applications/') && x.includes('fx-crash')) || ''")
+        Open-Page $cdp "$base/$crash"
+        $okOpen = Wait-PageCondition $cdp "document.querySelectorAll('.app-row').length >= 9 && [...document.querySelectorAll('.app-row')].some((r) => r.querySelector('strong').textContent === 'fx-crash' && !!r.querySelector('.app-detail:not([hidden])'))" 40
+        Test-Condition 'browser: the attention link opens Applications with that application expanded' ($crash -and $okOpen) $crash
+        $chips = [string](Invoke-PageScript $cdp "JSON.stringify([...document.querySelectorAll('.app-row')].map((r) => [r.querySelector('strong').textContent, r.dataset.state, r.querySelector('.chip').className]))")
+        Test-Condition 'browser: Applications lists every application with lifecycle details; stopped rows are neutral grey, not red' ($chips -match '"fx-stopped","stopped","chip neutral"' -and $chips -match '"fx-crash","failed","chip err"') $chips
+        if ($ScreenshotDir) { Save-PageScreenshot $cdp (Join-Path $ScreenshotDir 'applications-health-1366.png') }
         $null = Invoke-PageScript $cdp "document.querySelector('.filter-btn[data-filter=stopped]').click(); true"
         $null = Wait-PageCondition $cdp "document.querySelector('.filter-btn[data-filter=stopped][aria-pressed=true]')" 10
         $visible = [int](Invoke-PageScript $cdp "document.querySelectorAll('.app-row').length")
@@ -385,7 +394,7 @@ networks:
         Start-Sleep -Milliseconds 500
         $overflow = [int](Invoke-PageScript $cdp "document.documentElement.scrollWidth - document.documentElement.clientWidth")
         Test-Condition 'browser: no horizontal page scroll at 390 px' ($overflow -le 1) "overflow $overflow px"
-        if ($ScreenshotDir) { $null = Invoke-PageScript $cdp "document.querySelector('.health-core').scrollIntoView(); true"; Save-PageScreenshot $cdp (Join-Path $ScreenshotDir 'overview-health-390.png') }
+        if ($ScreenshotDir) { $null = Invoke-PageScript $cdp "document.querySelector('.health-apps').scrollIntoView(); true"; Save-PageScreenshot $cdp (Join-Path $ScreenshotDir 'applications-health-390.png') }
         Set-Viewport $cdp 1366 900
         Open-Page $cdp "$base/#explorer/app"
         $null = Wait-PageCondition $cdp "document.querySelector('[data-xp-ready]') && document.querySelector('#xp-detail-title')" 30

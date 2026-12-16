@@ -178,6 +178,7 @@ $StaticFiles = @{
   '/projects.js' = @('projects.js', 'text/javascript; charset=utf-8')
   '/brands.js' = @('brands.js', 'text/javascript; charset=utf-8')
   '/explorer.js' = @('explorer.js', 'text/javascript; charset=utf-8')
+  '/overview.js' = @('overview.js', 'text/javascript; charset=utf-8')
   '/discover.js' = @('discover.js', 'text/javascript; charset=utf-8')
   '/catalog.js' = @('catalog.js', 'text/javascript; charset=utf-8')
   '/provision.js' = @('provision.js', 'text/javascript; charset=utf-8')

@@ -281,10 +281,10 @@ try {
     $t7 = [string](Js "document.querySelector('#step-7').innerText")
     Shot 'setup-7-ready-1366'
     Test-Condition 'step 7: installs, verifies each component and shows "Your reverse proxy is ready."' ($ok -and $t7 -match 'Your reverse proxy is ready' -and $t7 -match 'Traefik container' -and $t7 -match 'Docker socket proxy' -and $t7 -match 'Traefik local dashboard' -and $t7 -match 'Dashboard internal router') ($t7.Substring(0, [Math]::Min(800, $t7.Length)))
-    Go 'overview' "document.querySelector('.tiles')"
-    $null = Wait-PageCondition $cdp "!document.querySelector('main').innerText.includes('Loading')" 30; Prepare-Page
+    Go 'overview' "document.querySelector('.fd-card')"
+    $null = Wait-PageCondition $cdp "!document.querySelector('main').innerText.includes('Loading') && !!document.querySelector('[data-xp-ready]')" 30; Prepare-Page
     $tov = [string](Js "document.querySelector('main').innerText")
-    Test-Condition 'overview: health tiles, request-flow topology, local dashboard link' ($tov -match 'Deployment' -and $tov -match '2 of 2 running' -and [bool](Js "!!document.querySelector('.topology, .xp-diagram')") -and $tov -match 'Local dashboard') ($tov.Substring(0, [Math]::Min(500, $tov.Length)))
+    Test-Condition 'overview: deployment status, foundation cards (2 of 2 infrastructure containers), request-flow diagram, local dashboard' ($tov -match 'Deployment:' -and $tov -match '2 of 2 running' -and [bool](Js "!!document.querySelector('.xp-diagram')") -and $tov -match 'Dashboard\s+Local' -and $tov -match 'Open Traefik dashboard') ($tov.Substring(0, [Math]::Min(500, $tov.Length)))
     Test-Condition 'navigation: after installation the operational menu replaces the setup steps' ([int](Js "document.querySelectorAll('#rail a[href=\'#overview\'], #rail a[href=\'#services\'], #rail a[href=\'#diagnostics\']').length") -eq 3) ''
     Shot 'overview-1366'
     Go 'services' "document.querySelector('main h1') && document.querySelector('main h1').textContent === 'Published Services'"; Prepare-Page
@@ -381,16 +381,16 @@ try {
       Set-Viewport $cdp 1366 900
     } else { Add-Result 'SKIP' 'docker container in the wizard' 'no whoami image in the disposable instance' }
     Check-Layout 'services/add' "document.querySelector('#svc-backend') && document.querySelector('input[name=svc-where]')"
-    Check-Layout 'overview' "document.querySelector('.tiles')"
+    Check-Layout 'overview' "document.querySelector('.fd-card')"
     Check-Layout 'services' "document.querySelector('tbody tr')"
     Check-Layout 'cloudflare' "document.querySelector('main').innerText.includes('API token')"
     Check-Layout 'dashboard' "document.querySelector('main').innerText.includes('On this PC')"
     Check-Layout 'backups' "document.querySelector('main').innerText.includes('Recovery points')"
     Set-Viewport $cdp 390 844 -Mobile
-    Go 'overview' "document.querySelector('.tiles')"; Start-Sleep -Seconds 2; Shot 'overview-phone-390'
+    Go 'overview' "document.querySelector('.fd-card')"; Start-Sleep -Seconds 2; Shot 'overview-phone-390'
     Go 'services' "document.querySelector('tbody tr')"; Shot 'services-phone-390'
     Set-Viewport $cdp 1366 900
-    Go 'overview' "document.querySelector('.tiles')"
+    Go 'overview' "document.querySelector('.fd-card')"
     $null = Js "TPMUI.setTheme('light'); true"; Start-Sleep -Seconds 2; Shot 'overview-light-1366'; $null = Js "TPMUI.setTheme('dark'); true"
     $null = Js "TPMUI.setLevel('expert'); true"
     Go 'diagnostics' "document.querySelector('main').innerText.includes('Generated configuration')"; Prepare-Page
