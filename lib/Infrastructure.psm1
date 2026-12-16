@@ -361,7 +361,7 @@ function ConvertTo-InfrastructureModel {
           Add-Evidence $c 'reachable' $on "$($s.name): $(if ($on) { 'attached to' } else { 'running but NOT attached to' }) '$($pn.name)'$(if (-not $on) { ': an application configuration problem' })."
         }
         $null = $appStates.Add([ordered]@{ name = $s.name; state = $(if ($unhealthy -or $on -eq $false) { 'problem' } else { 'running' }); text = $(if ($unhealthy) { 'Running, unhealthy' } elseif ($on -eq $false) { 'Running, not on the shared network' } else { 'Running' }) })
-      } elseif ([bool](Get-FactValue $t 'oomKilled' $false) -or $t.state -eq 'dead' -or ($t.state -eq 'exited' -and $code -notin 0, 137, 143) -or ($t.state -eq 'restarting' -and [int](Get-FactValue $t 'restartCount' 0) -ge 3)) {
+      } elseif ([bool](Get-FactValue $t 'oomKilled' $false) -or $t.state -eq 'dead' -or ($t.state -eq 'exited' -and $code -notin 0, 137, 143 -and -not [bool](Get-FactValue $t 'stopRequested' $false)) -or ($t.state -eq 'restarting' -and [int](Get-FactValue $t 'restartCount' 0) -ge 3)) {
         $why = $(if ([bool](Get-FactValue $t 'oomKilled' $false)) { 'terminated: out of memory' } elseif ($t.state -eq 'dead') { 'dead' } elseif ($t.state -eq 'restarting') { "restart loop ($([int](Get-FactValue $t 'restartCount' 0)) restarts)" } else { "exited with error code $code" })
         Add-Evidence $c 'running' $false "$($s.name): $($s.target.host) failed ($why). An application problem, not an infrastructure one."
         $null = $appStates.Add([ordered]@{ name = $s.name; state = 'problem'; text = "Failed: $why" })

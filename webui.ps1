@@ -3487,6 +3487,13 @@ function Get-InfrastructureData {
     identity = (Get-IdentityExplorerFacts $settings)
   }
   $facts = Get-InfrastructureFacts -Settings $settings -Base $base
+  # Stop evidence from Docker's events, as in the health model (lib\AppStatus.psm1): a container that exited after a
+  # stop or kill request was stopped, whatever its exit code (some applications exit with an error code on SIGTERM).
+  $tnames = @(@($facts.targets.Keys) | Where-Object { $facts.targets[$_].exists -and [string]$facts.targets[$_].state -eq 'exited' })
+  if ($tnames.Count) {
+    $events = @{}; try { $events = Get-ContainerLifecycleEvents 72 } catch { }
+    foreach ($tn in $tnames) { if ($events.ContainsKey($tn)) { $facts.targets[$tn].stopRequested = [bool](Get-StopEvidence @($events[$tn])).stopRequested } }
+  }
   $model = ConvertTo-InfrastructureModel -Facts $facts
   $model.instance = [ordered]@{ stackName = $settings.StackName; installPath = $InstallPath; httpPort = $settings.HttpPort; dashboardPort = $settings.DashboardPort; proxyNetwork = $settings.ProxyNetwork; tunnelNetwork = $settings.TunnelNetwork }
   $model.dashboard = [ordered]@{ localUrl = "http://127.0.0.1:$($settings.DashboardPort)/dashboard/"; publicUrl = $(if ($dash.enabled -and $dash.hostname) { "https://$($dash.hostname)/dashboard/" } else { '' }) }
