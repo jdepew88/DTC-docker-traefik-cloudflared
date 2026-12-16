@@ -3,7 +3,10 @@
 Versions are the manager version (`ManagerVersion` in `lib\TraefikProxy.psm1`, shown on the Overview and by
 `GET /api/status`). Earlier history is in the Git log.
 
-## Unreleased: interface consolidation (branch feature/ui-consolidation)
+## 1.6.0 (2026-12-16): interface consolidation
+
+Includes 1.5.0, which was never installed separately. Upgrading from 1.4.2 or 1.5.0 is a manager-only upgrade
+(no container is recreated, no configuration file is changed).
 
 Fewer places to perform operations, not fewer operations. Every earlier address still opens its page.
 
