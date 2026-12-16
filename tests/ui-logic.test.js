@@ -831,5 +831,19 @@ test('applications: search covers names, hostnames, images and projects', () => 
   assert.ok(!L.appMatches(a, null, 'plex'));
 });
 
+// --- Published Services (Milestone 4) -------------------------------------------------------------------------------
+test('published services: nothing is reachable before a check; a local service has no public reach', () => {
+  const none = L.serviceReachability({ exposure: 'public' }, null);
+  assert.deepStrictEqual(none.map((x) => x.state), ['unchecked', 'unchecked', 'unchecked']);
+  assert.strictEqual(L.serviceReachability({ exposure: 'local' }, null)[2].state, 'unused');
+});
+test('published services: a configured route with a failing backend is reported as such, not as working', () => {
+  const r = { checks: [{ id: 'router', state: 'ok', performed: true }, { id: 'backend', state: 'failed', performed: true, resultLabel: 'Connection refused', message: 'x' },
+    { id: 'http', state: 'skipped', performed: false }, { id: 'public', state: 'ok', performed: true }] };
+  const out = L.serviceReachability({ exposure: 'access' }, r);
+  assert.deepStrictEqual(out.map((x) => `${x.id}:${x.state}:${x.text}`), ['backend:failed:Connection refused', 'http:unchecked:Not checked', 'public:verified:Verified']);
+  assert.strictEqual(L.serviceReachability({ exposure: 'public' }, { checks: [{ id: 'http', state: 'auth', performed: true }] })[1].text, 'Login page answers');
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 process.exit(failures.length ? 1 : 0);

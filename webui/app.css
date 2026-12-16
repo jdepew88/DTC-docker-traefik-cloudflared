@@ -966,6 +966,13 @@ a.endpoint { color: var(--accent); }
 .svc-table td.svc-route .chip { white-space: nowrap; }
 .svc-table .svc-ctr:not(:empty) { display: block; margin: .25rem 0 0; }
 .svc-table .svc-ctr:empty { display: none; }
+/* Milestone 4: reachability from the last check (backend, on this PC, public), apart from the route status. */
+.svc-reach { margin: .35rem 0 0; display: grid; gap: .1rem; white-space: nowrap; }
+.svc-reach li { display: flex; align-items: center; gap: .35rem; }
+.reach.err { color: var(--err); }
+.reach.warn { color: var(--warn); }
+.svc-reach-inline { flex-basis: 100%; color: var(--muted); }
+.svc-reach-inline .reach.ok { color: var(--ok); }
 
 .svc-table td.svc-actions, .svc-table th.svc-actions { width: 1%; white-space: nowrap; text-align: right; }
 .svc-actions-row { display: inline-flex; align-items: center; gap: .3rem; }

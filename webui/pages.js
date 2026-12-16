@@ -40,9 +40,20 @@
     if (!out.length) out.push(h('span', { class: 'chip warn', title: 'No sign-in in front of the app: only the app\'s own login (if it has one) protects it.' }, 'App login only'));
     return out;
   }
+  // Route configuration only: "Route loaded" means Traefik accepted it, not that the backend answers (Milestone 4).
   function svcRouteChip(v) {
     const sv = v.service;
-    return !sv.enabled ? plainChip('Routing off') : v.router === 'enabled' ? chip('healthy', 'Routed') : v.router === 'unknown' ? plainChip('Unknown') : plainChip(v.router, 'err');
+    return !sv.enabled ? plainChip('Routing off') : v.router === 'enabled' ? h('span', { class: 'chip info', title: 'Traefik accepted this route. Whether the backend answers is checked separately.' }, 'Route loaded')
+      : v.router === 'unknown' ? plainChip('Route status unknown') : plainChip(v.router === 'not loaded' ? 'Route not loaded' : v.router, 'err');
+  }
+  // Reachability from the last request-path check of this session: backend, through Traefik on this PC, public.
+  // Nothing is shown as reachable before a real check.
+  const REACH_TONE = { verified: 'ok', failed: 'err', warning: 'warn', auth: 'warn', stopped: 'neutral', unchecked: 'neutral', unused: 'neutral' };
+  function svcReach(v, r, compact) {
+    const lines = L.serviceReachability(v, r);
+    if (compact) return h('span', { class: 'svc-reach-inline small', 'data-reach': v.service.name }, lines.map((x, i) => [i ? ' · ' : '', h('span', { class: `reach ${REACH_TONE[x.state]}` }, `${x.label}: ${x.text}`)]));
+    return h('ul', { class: 'svc-reach plain small', 'data-reach': v.service.name }, lines.map((x) => h('li', { class: `reach ${REACH_TONE[x.state]}`, 'data-check': x.id, 'data-state': x.state, title: x.detail || null },
+      h('span', { class: `dot ${REACH_TONE[x.state]}`, 'aria-hidden': 'true' }), ` ${x.label}: ${x.text}`)));
   }
   const svcOpenUrl = (sv) => (sv.enabled && sv.cloudflare.publish && arr(sv.hostnames).length ? `https://${sv.hostnames[0]}${sv.pathPrefix || ''}` : '');
 
@@ -73,7 +84,21 @@
     const formHost = h('div', { id: 'service-form-host' });
     const conns = { loaded: false, failed: false, byName: {} };
     const detailHosts = {};
-    const health = (sv) => { const hh = $('#health-host'); if (hh && P.serviceHealth) { P.serviceHealth(hh, sv.name); hh.scrollIntoView({ block: 'nearest' }); } };
+    s.svcReach = s.svcReach || {};
+    const showReach = (name) => {
+      const v = s.services.find((x) => x.service.name === name); if (!v) return;
+      [...document.querySelectorAll('[data-reach]')].filter((el) => el.dataset.reach === name)
+        .forEach((el) => el.replaceWith(svcReach(v, s.svcReach[name], el.classList.contains('svc-reach-inline'))));
+    };
+    const onResult = (name) => (r) => { if (r) { s.svcReach[name] = r; showReach(name); } };
+    const health = (sv) => { const hh = $('#health-host'); if (hh && P.serviceHealth) { P.serviceHealth(hh, sv.name, { onResult: onResult(sv.name) }); hh.scrollIntoView({ block: 'nearest' }); } };
+    // Check every enabled service in turn (from this PC; the public URL is checked per service on request).
+    const checkAll = (btn) => withBusy(btn, async () => {
+      for (const v of s.services.filter((x) => x.service.enabled)) {
+        try { onResult(v.service.name)(await api('POST', '/api/services/health', { name: v.service.name })); } catch (e) { /* each service can be checked on its own */ }
+      }
+      toast('Checked every enabled service from this PC.');
+    });
     const toggleRouting = (sv, btn) => ctx.startPlan({ op: sv.enabled ? 'disable' : 'enable', name: sv.name, cloudflare: { automate: cfReady(s.setup), cleanup: false } }, btn);
     const removeSvc = (sv, btn) => ctx.startPlan({ op: 'remove', name: sv.name, cloudflare: { automate: cfReady(s.setup), cleanup: true } }, btn);
 
@@ -98,6 +123,16 @@
                 : 'Published through your Cloudflare Tunnel without a Cloudflare Access login.'),
             h('p', { class: 'small' }, 'Traefik routing: ', h('strong', null, sv.enabled ? 'on' : 'off'), ' · ', svcRouteChip(v)),
             sv.target.type ? h('p', { class: 'small muted' }, KINDS[sv.target.type] ? KINDS[sv.target.type][0] : sv.target.type) : null),
+          gate('advanced', h('section', { class: 'svc-detail-block svc-traefik-info' },
+            h('h3', null, 'Traefik configuration'),
+            U.kv([
+              ['Router', v.routerDetail ? `${v.routerDetail.name} (${v.routerDetail.status})` : `svc-${sv.name}@file (${v.router})`],
+              ['Rule', v.routerDetail ? v.routerDetail.rule : v.rule || ''],
+              ['Entry points', v.routerDetail ? arr(v.routerDetail.entryPoints).join(', ') : ''],
+              ['Middlewares, in order', (v.routerDetail ? arr(v.routerDetail.middlewares) : arr(sv.middlewares)).join(' → ') || 'none'],
+              ['Traefik service → backend', `${v.routerDetail ? v.routerDetail.service : `svc-${sv.name}`} → ${v.url}`],
+            ].filter(([, x]) => x !== '')),
+            h('p', { class: 'small' }, h('a', { href: `#routing/${encodeURIComponent(sv.name)}` }, 'Full routing path and diagnosis')))),
           h('section', { class: 'svc-detail-block svc-signin-info' },
             h('h3', null, 'Sign-in'),
             h('p', null, svcSignIn(v)),
@@ -143,8 +178,8 @@
             h('div', { class: 'svc-inline-line svc-inline-dest' }, h('span', { class: 'svc-inline-key' }, icon('route'), h('span', { class: 'sr-only' }, 'Destination: ')), U.endpoint(v.url)))),
         h('td', { class: 'svc-host' }, hostList),
         h('td', { class: 'svc-dest' }, U.endpoint(v.url), h('div', { class: 'sub' }, KINDS[sv.target.type] ? KINDS[sv.target.type][0] : sv.target.type)),
-        h('td', { class: 'svc-access' }, h('div', { class: 'chip-row' }, pubChip, svcSignIn(v)), h('div', { class: 'chip-row svc-route-inline' }, svcRouteChip(v), h('span', { class: 'svc-ctr', 'data-ctr': sv.name }))),
-        h('td', { class: 'svc-route' }, svcRouteChip(v), h('span', { class: 'svc-ctr', 'data-ctr': sv.name })),
+        h('td', { class: 'svc-access' }, h('div', { class: 'chip-row' }, pubChip, svcSignIn(v)), h('div', { class: 'chip-row svc-route-inline' }, svcRouteChip(v), h('span', { class: 'svc-ctr', 'data-ctr': sv.name }), sv.enabled ? svcReach(v, s.svcReach[sv.name], true) : null)),
+        h('td', { class: 'svc-route' }, svcRouteChip(v), h('span', { class: 'svc-ctr', 'data-ctr': sv.name }), sv.enabled ? svcReach(v, s.svcReach[sv.name], false) : null),
         h('td', { class: 'svc-actions' }, h('div', { class: 'svc-actions-row' },
           openUrl ? h('a', { class: 'btn small svc-open', href: openUrl, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Open ${label} in a new tab` }, 'Open', icon('external')) : null,
           h('button', { type: 'button', class: 'btn small svc-edit', onclick: () => openForm(ctx, v), 'aria-label': `Edit ${sv.name}` }, 'Edit'),
@@ -155,7 +190,8 @@
     });
     const anyAuthentik = s.services.some((v) => svcAuthentik(v.service));
     fill(main,
-      head('Manage', 'Published Services', 'Each service maps a hostname to an app and decides how it is published. Every change is previewed first.'),
+      head('Manage', 'Published Services', 'Each service maps a hostname to an app and decides how it is published. A loaded route is configuration; only a check shows that the backend and the addresses answer. Every change is previewed first.',
+        s.services.some((v) => v.service.enabled) ? h('button', { type: 'button', class: 'btn', id: 'svc-check-all', onclick: (e) => checkAll(e.currentTarget) }, icon('pulse'), 'Check all') : null),
       P.serviceEntryPoints ? P.serviceEntryPoints(ctx) : h('button', { type: 'button', class: 'btn primary', onclick: () => openForm(ctx, null) }, icon('plus'), 'Add a service'),
       !data.traefikUp ? h('div', { class: 'callout warn' }, h('p', null, 'Traefik is not answering, so route status is unknown. Changes are still validated and saved.')) : null,
       arr(data.drift).length ? h('div', { class: 'callout warn' }, h('p', null, `${arr(data.drift).length} generated route file(s) do not match the registry. Re-save a service or use services.ps1 apply.`)) : null,
@@ -168,7 +204,7 @@
       h('div', { class: 'svc-table-wrap' }, h('table', { class: 'table svc-table' }, h('caption', { class: 'sr-only' }, 'Services'),
         h('thead', null, h('tr', null,
           h('th', { scope: 'col', class: 'svc-name' }, 'Service'), h('th', { scope: 'col', class: 'svc-host' }, 'Hostname'), h('th', { scope: 'col', class: 'svc-dest' }, 'Destination'),
-          h('th', { scope: 'col', class: 'svc-access' }, 'Publication and sign-in'), h('th', { scope: 'col', class: 'svc-route' }, 'Traefik'), h('th', { scope: 'col', class: 'svc-actions' }, h('span', { class: 'sr-only' }, 'Actions')))),
+          h('th', { scope: 'col', class: 'svc-access' }, 'Publication and sign-in'), h('th', { scope: 'col', class: 'svc-route' }, 'Route and reachability'), h('th', { scope: 'col', class: 'svc-actions' }, h('span', { class: 'sr-only' }, 'Actions')))),
         h('tbody', null, rows)), s.services.length ? null : h('p', { class: 'empty' }, 'No services yet. Choose one of the three ways above to publish your first app.')),
       h('p', { class: 'muted small', 'data-help-host': '' }, 'Seeing 404 or 502 in the browser? ', help('http-errors', 'HTTP errors')),
       gate('advanced', h('p', { class: 'muted small' }, 'This tool covers basic publishing. For middleware chains, certificates, load balancing or plugins use Traefik\'s own configuration (a hand-written .yml in traefik\\dynamic) or a dedicated Traefik manager as a separate product.')));
@@ -185,7 +221,7 @@
     // An add form in progress survives leaving the page and coming back (and the browser's back and forward buttons).
     if (ctx.state.sub === 'add') { if (s.forms.svc && !s.forms.svc.editing) renderForm(ctx); else openForm(ctx, null); }
     const hm = /^health\/(.+)$/.exec(ctx.state.sub || '');
-    if (hm && P.serviceHealth) P.serviceHealth($('#health-host'), decodeURIComponent(hm[1]));
+    if (hm && P.serviceHealth) P.serviceHealth($('#health-host'), decodeURIComponent(hm[1]), { onResult: onResult(decodeURIComponent(hm[1])) });
   };
 
   function openForm(ctx, view) {
