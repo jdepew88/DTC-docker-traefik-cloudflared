@@ -713,7 +713,7 @@
     const s = ctx.state;
     if (!s.setup) await ctx.refresh();
     const setup = s.setup; const v = setup.settings;
-    const levelText = { beginner: 'Express: the application, a friendly name, essential credentials, default storage and a basic access choice, with recommended settings.', intermediate: 'Standard: adds hostnames, published ports, storage paths, sign-in choices, common settings and backups.',
+    const levelText = { beginner: 'Beginner: the application, a friendly name, essential credentials, default storage and a basic access choice, with recommended settings.', intermediate: 'Intermediate: adds hostnames, published ports, storage paths, sign-in choices, common settings and backups.',
       advanced: 'Advanced: adds Docker networks, resource limits, hardware acceleration, dependencies, detailed settings and Traefik details.', expert: 'Expert: everything, including Compose previews, image references, exact commands and raw results. Switching level never discards what you entered; security warnings show at every level.' };
     const levels = h('div', { class: 'choice-cards', role: 'radiogroup', 'aria-label': 'Detail level' }, L.LEVELS.map((lv) => h('label', { class: 'choice' },
       h('input', { type: 'radio', name: 'settings-level', value: lv, checked: U.getLevel() === lv, onchange: () => U.setLevel(lv) }), h('strong', null, L.LEVEL_TITLES[lv]), h('span', { class: 'small muted' }, levelText[lv]))));

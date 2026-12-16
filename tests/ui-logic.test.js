@@ -640,7 +640,7 @@ test('navigation: every existing page belongs to a sidebar entry (no functionali
   const entries = new Set([...L.NAV_GROUPS.flatMap((g) => g.items.map(([id]) => id)), 'projects']);
   for (const p of ROUTABLE_PAGES) assert.ok(entries.has(L.navHubFor(p)), `${p} -> ${L.navHubFor(p)}`);
 });
-test('navigation: hubs and tabs (Explorer under Overview; New app, Catalog, Installed apps under Applications)', () => {
+test('navigation: hubs and tabs (Explorer is part of the one Overview page; New app, Catalog, Installed apps under Applications)', () => {
   assert.strictEqual(L.navHubFor('explorer'), 'overview');
   for (const p of ['apps', 'add', 'catalog', 'provision', 'install', 'publish', 'discover', 'repositories', 'bundles']) assert.strictEqual(L.navHubFor(p), 'applications', p);
   assert.strictEqual(L.navHubFor('routing'), 'services');
@@ -648,13 +648,149 @@ test('navigation: hubs and tabs (Explorer under Overview; New app, Catalog, Inst
   assert.strictEqual(L.navTabFor('install'), 'catalog');
   assert.strictEqual(L.navTabFor('publish'), 'add');
   assert.strictEqual(L.navTabFor('services'), '');
-  const t = L.navTabs('explorer');
-  assert.deepStrictEqual(t.map((x) => x.page), ['overview', 'explorer']);
-  assert.deepStrictEqual(t.map((x) => x.current), [false, true]);
+  assert.deepStrictEqual(L.navTabs('explorer'), []);
+  assert.deepStrictEqual(L.navTabs('overview'), []);
   assert.deepStrictEqual(L.navTabs('apps').map((x) => x.page), ['applications', 'apps', 'add', 'catalog', 'provision']);
   assert.strictEqual(L.navTabs('repositories').find((x) => x.current).page, 'catalog');
   assert.deepStrictEqual(L.navTabs('identity'), []);
   assert.deepStrictEqual(L.navTabs('unknown-page'), []);
+});
+
+test('levels: Beginner, Intermediate, Advanced, Expert', () => {
+  assert.deepStrictEqual(L.LEVELS.map((l) => L.LEVEL_TITLES[l]), ['Beginner', 'Intermediate', 'Advanced', 'Expert']);
+});
+
+// --- Overview (Milestone 2) ---------------------------------------------------------------------------------------
+const core = (over = {}, mode = 'tunnel') => {
+  const base = { manager: ['manager', 'running'], docker: ['foundation', 'ok'], traefik: ['foundation', 'ok'], 'socket-proxy': ['supporting', 'ok'], cloudflared: ['foundation', mode === 'tunnel' ? 'ok' : 'disabled'] };
+  const comps = Object.entries(base).map(([id, [group, state]]) => ({ id, group, label: id, detail: `${id} detail`, required: !(id === 'cloudflared' && mode !== 'tunnel'), ...{ state, tone: { ok: 'ok', running: 'live', failed: 'err', warning: 'warn', disabled: 'neutral', unknown: 'neutral' }[state] }, ...(over[id] || {}) }));
+  return { core: { state: 'ok', tone: 'ok', label: 'Healthy', components: comps }, subsystems: [], applications: [], counts: { total: 0 } };
+};
+const tone = (s) => ({ ok: 'ok', failed: 'err', warning: 'warn', disabled: 'neutral', unknown: 'neutral' }[s]);
+test('overview: three foundation cards in order; the socket proxy is supporting, not a fourth foundation', () => {
+  const cards = L.foundationCards(core(), { mode: 'tunnel', tunnel: { name: 't1', status: 'healthy', connections: 4 } }, null);
+  assert.deepStrictEqual(cards.map((c) => c.id), ['docker', 'traefik', 'cloudflared']);
+  assert.deepStrictEqual(cards[0].supporting.map((s) => s.id), ['socket-proxy']);
+  assert.ok(cards.every((c) => c.tone === 'ok'));
+  assert.match(cards[2].lines.map((l) => l.join(' ')).join(' '), /t1: healthy.*4/);
+});
+test('overview: Docker engine answering is distinct from the infrastructure container count', () => {
+  const h = core({ traefik: { state: 'failed', tone: tone('failed') } });
+  const d = L.foundationCards(h, { mode: 'tunnel' }, null)[0];
+  assert.strictEqual(d.label, 'Engine answering');
+  assert.strictEqual(d.tone, 'ok');
+  assert.strictEqual(d.lines[1][1], '2 of 3 running');
+  const down = L.foundationCards(core({ docker: { state: 'failed', tone: 'err', detail: 'not reachable' } }), { mode: 'tunnel' }, null)[0];
+  assert.strictEqual(down.tone, 'err');
+  assert.strictEqual(down.label, 'Engine not reachable');
+  assert.match(down.lines[1][1], /Not checked/);
+});
+test('overview: a stopped socket proxy marks the Docker card as a problem', () => {
+  assert.strictEqual(L.foundationCards(core({ 'socket-proxy': { state: 'failed', tone: 'err' } }), { mode: 'tunnel' }, null)[0].tone, 'err');
+});
+test('overview: local only shows cloudflared neutral (Local only), counts 2 containers, no attention item', () => {
+  const h = core({}, 'local');
+  const cards = L.foundationCards(h, { mode: 'local' }, null);
+  assert.strictEqual(cards[2].tone, 'neutral');
+  assert.strictEqual(cards[2].label, 'Local only');
+  assert.ok(cards[2].notConfigured);
+  assert.strictEqual(cards[0].lines[1][1], '2 of 2 running');
+  assert.deepStrictEqual(L.attentionItems(h, { mode: 'local', installed: true, services: { total: 1 } }, { verified: true }), []);
+});
+test('overview: Traefik card separates loaded routes from errors and from a configured (not verified) public dashboard', () => {
+  const infra = { mode: 'tunnel', components: [], flows: [{ enabled: true, router: { status: 'enabled' } }, { enabled: true, router: { status: 'disabled' } }, { enabled: true, router: null }, { enabled: false }] };
+  const tr = L.foundationCards(core(), { mode: 'tunnel', dashboard: { publicUrl: 'https://tr.example.com/dashboard/' } }, infra)[1];
+  assert.strictEqual(tr.lines[1][1], '1 of 3 loaded · 1 with errors · 1 not loaded');
+  assert.match(tr.lines[2][1], /public route is configured \(tr\.example\.com\)/);
+  assert.doesNotMatch(tr.lines[2][1], /verified/i);
+});
+test('overview: figures count published services and application availability (stopped on purpose is not a problem)', () => {
+  const f = L.overviewFigures({ counts: { total: 9, running: 3, stopped: 5, problem: 1 } }, { mode: 'tunnel', domains: [{ name: 'example.com' }], services: { total: 4, enabled: 3, published: 2 } });
+  assert.strictEqual(f.domains.value, 'example.com');
+  assert.strictEqual(f.services.value, '2 published');
+  assert.strictEqual(f.apps.sub, '5 stopped on purpose · 1 need attention');
+  assert.strictEqual(f.apps.tone, 'err');
+});
+test('attention: each problem once, errors first; stopped applications never listed; failing ones link to the application', () => {
+  const h = core({ cloudflared: { state: 'failed', tone: 'err', label: 'Cloudflare Tunnel (cloudflared)', detail: 'no connection' } });
+  h.applications = [
+    { id: 'arcane', name: 'Arcane', bucket: 'stopped', status: { key: 'stopped', label: 'Stopped' } },
+    { id: 'jelly', name: 'Jellyfin', bucket: 'problem', status: { key: 'failed', label: 'Failed', reason: 'Out of memory.' } },
+    { id: 'kuma', name: 'Uptime Kuma', bucket: 'problem', status: { key: 'stopped', label: 'Stopped', alert: true, reason: 'Marked Always running.' } },
+  ];
+  const items = L.attentionItems(h, { mode: 'tunnel', installed: true, services: { total: 2 }, notices: [{ id: 'route-drift', tone: 'warn', text: '1 route file differs.', target: 'services' }], upgrade: { state: 'available', installedVersion: '1.4', sourceVersion: '1.5' } }, { verified: false });
+  assert.deepStrictEqual(items.map((x) => x.id), ['core-cloudflared', 'app-jelly', 'route-drift', 'app-kuma', 'upgrade', 'verify']);
+  assert.strictEqual(items[0].target, 'cloudflare');
+  assert.strictEqual(items[1].target, 'applications/jelly');
+  assert.ok(!items.some((x) => /Arcane/.test(x.text)));
+  assert.strictEqual(items.find((x) => x.id === 'verify').action, 'verify');
+});
+test('attention: many failing applications are capped with a link to Applications', () => {
+  const h = core();
+  h.applications = Array.from({ length: 9 }, (_, i) => ({ id: `a${i}`, name: `A${i}`, bucket: 'problem', status: { key: 'failed', label: 'Failed' } }));
+  const items = L.attentionItems(h, { installed: true, services: { total: 1 } }, { verified: true, max: 6 });
+  assert.strictEqual(items.filter((x) => x.app).length, 6);
+  assert.strictEqual(items.find((x) => x.id === 'app-more').target, 'applications');
+});
+
+// Request path.
+const comp = (id, applicable = true) => ({ id, applicable, dims: {}, facts: {} });
+const model = (mode, over = {}) => ({
+  mode,
+  components: ['browser', 'dns', 'edge', 'access', 'tunnel', 'cloudflared', 'traefik', 'router', 'middleware', 'identity', 'service', 'network', 'app', 'docker', 'compose', 'socket-proxy', 'manager']
+    .map((id) => comp(id, over[id] !== undefined ? over[id] : !(mode === 'local' && ['dns', 'edge', 'access', 'tunnel', 'cloudflared'].includes(id)))),
+  flows: over.flows || [],
+});
+const ids = (t) => t.lanes.flatMap(([, , x]) => x);
+const flowOf = (o) => ({ name: 'web', enabled: true, exposure: 'public', target: { type: 'docker', host: 'web', port: 80 }, middlewares: [], auth: '', router: null, ...o });
+test('path: DNS is a lookup, never a hop on the request line', () => {
+  const t = L.pathTopology(model('tunnel', { access: false, identity: false }), null, 'intermediate');
+  assert.strictEqual(t.lookup, 'dns');
+  assert.ok(!ids(t).includes('dns'));
+  assert.deepStrictEqual(ids(t), ['browser', 'edge', 'tunnel', 'cloudflared', 'traefik', 'router', 'middleware', 'service', 'network', 'app'].filter((x) => x !== 'middleware'));
+});
+test('path: Access is drawn only where it is configured; never for a public service', () => {
+  const m = model('tunnel', { access: true });
+  assert.ok(ids(L.pathTopology(m, flowOf({ exposure: 'access' }), 'intermediate')).includes('access'));
+  const pub = L.pathTopology(m, flowOf({ exposure: 'public' }), 'intermediate');
+  assert.ok(!ids(pub).includes('access'));
+  assert.ok(pub.notConfigured.includes('access'));
+  assert.ok(!ids(L.pathTopology(model('tunnel', { access: false }), null, 'intermediate')).includes('access'));
+});
+test('path: a local service in a tunnel deployment skips every Cloudflare component and the DNS lookup', () => {
+  const t = L.pathTopology(model('tunnel'), flowOf({ exposure: 'local' }), 'intermediate');
+  assert.deepStrictEqual(ids(t), ['browser', 'traefik', 'router', 'service', 'network', 'app']);
+  assert.strictEqual(t.lookup, null);
+});
+test('path: authentik ForwardAuth is a side call from the middleware, and the chain keeps Traefik order', () => {
+  const f = flowOf({ auth: 'authentik', middlewares: ['default-headers@file'], router: { name: 'svc-web@file', status: 'enabled', middlewares: ['web-authentik@file', 'default-headers@file'] } });
+  const t = L.pathTopology(model('tunnel', { identity: true }), f, 'advanced');
+  assert.deepStrictEqual(t.auth, { at: 'middleware', id: 'identity' });
+  assert.ok(!ids(t).includes('identity'));
+  assert.deepStrictEqual(t.chain, ['web-authentik@file', 'default-headers@file']);
+  assert.ok(L.isAuthMiddleware(t.chain[0]));
+  assert.strictEqual(L.pathTopology(model('tunnel', { identity: true }), f, 'intermediate').chain.length, 0); // one box below Advanced
+  assert.deepStrictEqual(L.middlewareChain(flowOf({ auth: 'authentik', middlewares: ['h@file'] })), ['web-authentik', 'h@file']);
+  assert.strictEqual(L.pathTopology(model('tunnel', { identity: true }), flowOf({}), 'advanced').auth, null);
+});
+test('path: host and LAN backends have no Docker network hop; Docker ones do', () => {
+  const m = model('local');
+  assert.ok(!ids(L.pathTopology(m, flowOf({ target: { type: 'host', host: 'host.docker.internal', port: 8080 } }), 'intermediate')).includes('network'));
+  assert.strictEqual(L.pathTopology(m, flowOf({ target: { type: 'lan', host: '192.0.2.5', port: 80 } }), 'intermediate').destination, 'lan');
+  assert.ok(ids(L.pathTopology(m, flowOf({}), 'intermediate')).includes('network'));
+  const mixed = model('local', { flows: [flowOf({}), flowOf({ name: 'b', target: { type: 'host' } })] });
+  assert.strictEqual(L.pathTopology(mixed, null, 'intermediate').destination, 'mixed');
+});
+test('path: Beginner keeps the foundations and the app, hides Traefik internals, and says so', () => {
+  const t = L.pathTopology(model('tunnel', { identity: true, access: false }), null, 'beginner');
+  assert.deepStrictEqual(ids(t), ['browser', 'edge', 'tunnel', 'cloudflared', 'traefik', 'app']);
+  assert.deepStrictEqual(t.levelHidden.sort(), ['network', 'router', 'service']);
+  assert.deepStrictEqual(t.auth, { at: 'traefik', id: 'identity' });
+});
+test('path: local only draws no Cloudflare lane at all', () => {
+  const t = L.pathTopology(model('local'), null, 'expert');
+  assert.deepStrictEqual(t.lanes.map(([z]) => z), ['internet', 'host']);
+  assert.ok(['edge', 'tunnel', 'cloudflared', 'dns'].every((x) => t.notConfigured.includes(x)));
 });
 
 console.log(`\n${passed} passed, ${failures.length} failed`);

@@ -240,7 +240,7 @@ services:
           $ok = Wait-PageCondition $cdp "!!document.querySelector('#add-form #add-host')" 30
           $suffix = [string](& $Js "(document.querySelector('#add-form .hostname-row .suffix') || {}).textContent || ''")
           $sugg = [string](& $Js "document.querySelector('#add-host').value")
-          Test-Condition '25. Standard: a subdomain field with the primary domain suffix, suggested from the name' ($ok -and $suffix -eq '.example.com' -and $sugg -eq [string](& $Js "window.TPMLogic.suggestSubdomain(document.querySelector('#add-name').value)") -and $sugg) "suffix=$suffix value=$sugg"
+          Test-Condition '25. Intermediate: a subdomain field with the primary domain suffix, suggested from the name' ($ok -and $suffix -eq '.example.com' -and $sugg -eq [string](& $Js "window.TPMLogic.suggestSubdomain(document.querySelector('#add-name').value)") -and $sugg) "suffix=$suffix value=$sugg"
           $null = & $Js "(() => { const i = document.querySelector('#add-host'); i.value = 'Fixture.Example.com'; i.dispatchEvent(new Event('input')); return true; })()"
           $res = [string](& $Js "document.querySelector('.hostname-result').textContent")
           $val = [string](& $Js "document.querySelector('#add-host').value")
@@ -254,7 +254,7 @@ services:
           Test-Condition 'review: "Existing integration detected", the summary, reuse, and each finding once' ($ok -and $rv -match 'Existing integration detected' -and $rv -match 'Current backend' -and $rv -match 'New backend' -and $diagN -eq $diagU -and $rv -notmatch 'Cloudflare Access for .* needs at least one allowed email' -and $rv -notmatch 'already routed by service') "findings $diagN/$diagU"
           $null = & $Js "document.querySelector('#add-review-title').scrollIntoView(); true"
           & $Shot 'after-add-review-1366'
-          Test-Condition '25. Standard hides raw diffs and JSON' (-not [bool](& $Js "[...document.querySelectorAll('.add-review details.tech')].some((d) => d.offsetParent !== null)")) ''
+          Test-Condition '25. Intermediate hides raw diffs and JSON' (-not [bool](& $Js "[...document.querySelectorAll('.add-review details.tech')].some((d) => d.offsetParent !== null)")) ''
           $null = & $Js "window.TPMUI.setLevel('expert'); true"
           $null = Wait-PageCondition $cdp "!!document.querySelector('[data-action=add-preview]')" 30
           $null = & $Js "document.querySelector('[data-action=add-preview]').click(); true"
@@ -276,7 +276,7 @@ services:
           $null = & $Js "document.querySelector('[data-action=add-preview]').click(); true"
           $ok2 = Wait-PageCondition $cdp "!!document.querySelector('#add-review-title')" 60
           $overflow = [int](& $Js "document.documentElement.scrollWidth - document.documentElement.clientWidth")
-          Test-Condition '26. phone (390 px, Express): subdomain form and review fit without horizontal scrolling' ($ok -and $ok2 -and $overflow -le 1) "overflow $overflow"
+          Test-Condition '26. phone (390 px, Beginner): subdomain form and review fit without horizontal scrolling' ($ok -and $ok2 -and $overflow -le 1) "overflow $overflow"
           $null = & $Js "document.querySelector('#add-review-title').scrollIntoView(); true"
           & $Shot 'after-add-review-390'
           Set-Viewport $cdp 1366 900

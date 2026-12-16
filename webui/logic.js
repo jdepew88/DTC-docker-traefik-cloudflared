@@ -18,7 +18,6 @@
   ];
   // Hubs with tabs. Each tab is an existing page; `members` are further pages reached from a tab (they highlight it).
   const NAV_HUBS = {
-    overview: { label: 'Overview', tabs: [{ page: 'overview', label: 'Summary' }, { page: 'explorer', label: 'Infrastructure' }] },
     applications: {
       label: 'Applications',
       tabs: [
@@ -31,7 +30,8 @@
     },
   };
   // Pages without a sidebar entry or tab of their own, and the sidebar entry they belong to.
-  const NAV_PARENT = { routing: 'services', setup: 'settings', projects: 'projects' };
+  // The Infrastructure Explorer is part of the Overview page (#explorer opens the Overview at its request flow).
+  const NAV_PARENT = { routing: 'services', setup: 'settings', projects: 'projects', explorer: 'overview' };
 
   // Pure: the sidebar entry a page belongs to (its own entry, its hub, or its parent).
   function navHubFor(page) {
@@ -57,7 +57,7 @@
   // --- Detail levels -------------------------------------------------------------------------------------------
   // Presentation only: a level decides what is shown, never what is allowed, validated or sent to the server.
   const LEVELS = ['beginner', 'intermediate', 'advanced', 'expert'];
-  const LEVEL_TITLES = { beginner: 'Express', intermediate: 'Standard', advanced: 'Advanced', expert: 'Expert' };
+  const LEVEL_TITLES = { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced', expert: 'Expert' };
   const DEFAULT_LEVEL = 'intermediate';
 
   function normalizeLevel(value) { return LEVELS.includes(value) ? value : DEFAULT_LEVEL; }
@@ -839,6 +839,155 @@
     if (!core) return { tone: 'neutral', label: 'Not checked' };
     return { tone: core.tone || 'neutral', label: core.label || 'Not checked' };
   }
+  // --- Overview: foundation, attention, request path (GET /api/health, /api/overview, /api/infrastructure) ---------------
+  // The core model of GET /api/health is the one authority for infrastructure health; the other two only add facts
+  // (tunnel name, domains, routers). Every function here is pure and tolerates missing parts (data still loading).
+  const coreItem = (health, id) => ((health && health.core && health.core.components) || []).find((c) => c && c.id === id) || null;
+  const isTunnel = (overview, infra) => ((overview && overview.mode) || (infra && infra.mode)) === 'tunnel';
+  const RUNNING_CORE = ['ok', 'running'];
+  // Pure: the three foundation cards, always Docker, Traefik, cloudflared. A local-only cloudflared is neutral
+  // ("Local only") and never makes the deployment unhealthy: the core marks it not required.
+  function foundationCards(health, overview, infra) {
+    const tunnel = isTunnel(overview, infra);
+    const comps = (infra && infra.components) || [];
+    const comp = (id) => comps.find((c) => c && c.id === id) || { facts: {} };
+    const tone = (c) => (c ? c.tone || 'neutral' : 'neutral');
+    const engine = coreItem(health, 'docker'); const proxy = coreItem(health, 'socket-proxy');
+    const traefik = coreItem(health, 'traefik'); const cfd = coreItem(health, 'cloudflared');
+    const roles = tunnel ? ['traefik', 'socket-proxy', 'cloudflared'] : ['traefik', 'socket-proxy'];
+    const up = roles.filter((r) => { const c = coreItem(health, r); return c && RUNNING_CORE.includes(c.state); }).length;
+    const version = (comp('docker').facts || {}).serverVersion || '';
+    const engineOk = !!engine && engine.state === 'ok';
+    const docker = {
+      id: 'docker', title: 'Docker', tone: !engine ? 'neutral' : engine.state === 'failed' ? 'err' : proxy && proxy.state === 'failed' ? 'err' : engineOk ? 'ok' : tone(engine),
+      label: !engine ? 'Not checked' : engineOk ? 'Engine answering' : engine.state === 'failed' ? 'Engine not reachable' : 'Not checked',
+      lines: [
+        ['Engine', !engine ? 'Not checked' : engineOk ? `Answering${version ? ` · version ${version}` : ''}` : engine.detail],
+        ['Infrastructure containers', engine && !engineOk ? 'Not checked (engine not reachable)' : `${up} of ${roles.length} running`],
+      ],
+      supporting: proxy ? [{ id: 'socket-proxy', label: 'Docker socket proxy', tone: tone(proxy), state: proxy.state, detail: proxy.detail, role: 'Supporting component: gives Traefik read-only access to Docker.' }] : [],
+    };
+    const routers = ((infra && infra.flows) || []).filter((f) => f && f.enabled);
+    const loaded = routers.filter((f) => f.router && f.router.status === 'enabled').length;
+    const broken = routers.filter((f) => f.router && f.router.status !== 'enabled').length;
+    const missing = routers.filter((f) => !f.router).length;
+    const dash = (overview && overview.dashboard) || (infra && infra.dashboard) || {};
+    const tr = {
+      id: 'traefik', title: 'Traefik', tone: tone(traefik), label: !traefik ? 'Not checked' : traefik.state === 'ok' ? 'Running, API answering' : traefik.state === 'failed' ? 'Problem' : traefik.state === 'warning' ? 'Starting' : 'Not checked',
+      lines: [
+        ['State', traefik ? traefik.detail : 'Not checked'],
+        ['Routes', !infra ? 'Reading…' : !routers.length ? 'No enabled service yet' : `${loaded} of ${routers.length} loaded${broken ? ` · ${broken} with errors` : ''}${missing ? ` · ${missing} not loaded` : ''}`],
+        ['Dashboard', dash.publicUrl ? `Local, and a public route is configured (${String(dash.publicUrl).replace(/^https:\/\//, '').replace(/\/dashboard\/$/, '')})` : 'Local only (this PC)'],
+      ],
+      supporting: [],
+    };
+    const t = (overview && overview.tunnel) || null;
+    const cf = !tunnel
+      ? { id: 'cloudflared', title: 'cloudflared', tone: 'neutral', label: 'Local only', notConfigured: true,
+        lines: [['Tunnel', 'Not configured: this deployment is local only, so nothing is published through Cloudflare.']], supporting: [] }
+      : { id: 'cloudflared', title: 'cloudflared', tone: tone(cfd), label: !cfd ? 'Not checked' : cfd.state === 'ok' ? 'Connected' : cfd.state === 'failed' ? 'Problem' : cfd.state === 'warning' ? 'Starting' : 'Not checked',
+        lines: [['Connector', cfd ? cfd.detail : 'Not checked'],
+          ['Tunnel', t ? `${t.name || 'tunnel'}: ${t.status || 'unknown'}` : 'Not checked with Cloudflare'],
+          ['Connections', t && !t.error ? String(t.connections || 0) : 'Not checked']], supporting: [] };
+    return [docker, tr, cf];
+  }
+  // Pure: the key figures under the foundation (domains, published services, application availability).
+  function overviewFigures(health, overview) {
+    const s = (overview && overview.services) || {};
+    const c = (health && health.counts) || null;
+    const domains = ((overview && overview.domains) || []).map((d) => d && d.name).filter(Boolean);
+    return {
+      domains: { value: domains.length ? domains.join(', ') : isTunnel(overview) ? 'None' : 'Not needed', sub: isTunnel(overview) ? 'Services publish only under these' : 'Local only' },
+      services: { value: `${s.published || 0} published`, sub: `${s.enabled || 0} enabled of ${s.total || 0}` },
+      apps: c ? { value: `${c.running || 0} running`, sub: [c.stopped ? `${c.stopped} stopped on purpose` : '', c.problem ? `${c.problem} need attention` : '', c.starting ? `${c.starting} starting` : '', c.external ? `${c.external} external` : ''].filter(Boolean).join(' · ') || `${c.total || 0} known`, tone: c.problem ? 'err' : 'ok', problem: c.problem || 0, total: c.total || 0 }
+        : { value: 'Reading…', sub: '', tone: 'neutral', problem: 0, total: 0 },
+    };
+  }
+  const CORE_TARGET = { docker: 'diagnostics', traefik: 'diagnostics', 'socket-proxy': 'diagnostics', cloudflared: 'cloudflare', manager: 'diagnostics' };
+  const SUB_TARGET = { authentik: 'identity', 'cloudflare-access': 'cloudflare' };
+  const TONE_ORDER = { err: 0, warn: 1, neutral: 2, info: 2 };
+  // Pure: one list of what genuinely needs doing. Each problem appears once: infrastructure from the core model,
+  // configuration notices from /api/overview, applications only when they fail or are marked Always running and are
+  // not running. Intentionally stopped applications never appear. opts: { verified, cloudflareReady, max }.
+  function attentionItems(health, overview, opts = {}) {
+    const out = [];
+    for (const c of (health && health.core && health.core.components) || []) {
+      if (c && c.required !== false && ['failed', 'warning'].includes(c.state)) out.push({ id: `core-${c.id}`, tone: c.state === 'failed' ? 'err' : 'warn', text: `${c.label}: ${c.detail}`, target: CORE_TARGET[c.id] || 'diagnostics' });
+    }
+    for (const s of (health && health.subsystems) || []) {
+      if (s && ['failed', 'warning'].includes(s.state)) out.push({ id: `sub-${s.id}`, tone: s.state === 'failed' ? 'err' : 'warn', text: `${s.label}: ${s.detail}${s.impact ? ` ${s.impact}` : ''}`, target: SUB_TARGET[s.id] || 'applications' });
+    }
+    for (const n of (overview && overview.notices) || []) if (n) out.push({ id: n.id, tone: n.tone || 'warn', text: n.text, target: n.target || 'services' });
+    const problems = ((health && health.applications) || []).filter((a) => a && a.bucket === 'problem');
+    const max = opts.max || 6;
+    problems.slice(0, max).forEach((a) => out.push({ id: `app-${a.id}`, tone: a.status && a.status.alert && !['failed', 'running-unhealthy', 'missing'].includes(a.status.key) ? 'warn' : 'err',
+      text: `${a.name}: ${(a.status && a.status.label) || 'problem'}${a.status && a.status.reason ? `. ${a.status.reason}` : ''}`, target: `applications/${encodeURIComponent(a.id)}`, app: a.id }));
+    if (problems.length > max) out.push({ id: 'app-more', tone: 'warn', text: `${problems.length - max} more application(s) need attention.`, target: 'applications' });
+    if (overview && overview.upgrade && overview.upgrade.state === 'available') out.push({ id: 'upgrade', tone: 'info', action: 'upgrade', text: `Newer application files are available (${overview.upgrade.installedVersion} → ${overview.upgrade.sourceVersion}): preview the upgrade.` });
+    if (overview && overview.installed && overview.services && overview.services.total === 0) out.push({ id: 'first-service', tone: 'info', text: 'Add your first application or service.', target: 'add' });
+    if (isTunnel(overview) && opts.cloudflareReady && !(overview.dashboard && overview.dashboard.enabled)) out.push({ id: 'publish-dashboard', tone: 'info', text: 'Publish the Traefik dashboard to test the whole public path.', target: 'dashboard' });
+    if (overview && overview.installed && !opts.verified) out.push({ id: 'verify', tone: 'info', action: 'verify', text: 'Not verified end to end in this session.' });
+    return out.map((x, i) => ({ ...x, i })).sort((a, b) => (TONE_ORDER[a.tone] ?? 2) - (TONE_ORDER[b.tone] ?? 2) || a.i - b.i).map(({ i, ...x }) => x);
+  }
+
+  // Request path (Infrastructure Explorer). HTTP hops in forwarding order; DNS is a lookup the browser makes before it
+  // connects, and authentik is asked by Traefik on the side (ForwardAuth): neither is a hop on the request line.
+  const PATH_LANES = [
+    ['internet', 'Internet', ['browser']],
+    ['cloudflare', 'Cloudflare', ['edge', 'access', 'tunnel']],
+    ['host', 'This PC · Docker', ['cloudflared', 'traefik', 'router', 'middleware', 'service', 'network', 'app']],
+  ];
+  const BEGINNER_HIDDEN = ['router', 'middleware', 'service', 'network'];
+  const isAuthMiddleware = (name) => /-authentik(@\w+)?$/.test(String(name || ''));
+  // Pure: the middleware chain of one followed service in Traefik's order (the loaded router when there is one, else
+  // what the generator writes: the authentik ForwardAuth first, then the service's own middlewares).
+  function middlewareChain(flow) {
+    if (!flow) return [];
+    if (flow.router && Array.isArray(flow.router.middlewares) && flow.router.middlewares.length) return flow.router.middlewares.slice();
+    return [...(flow.auth === 'authentik' ? [`${flow.name}-authentik`] : []), ...(flow.middlewares || [])];
+  }
+  // Pure: what the diagram draws for the whole deployment or one followed service at one level.
+  // Returns { lanes: [[zone, label, ids]], lookup: 'dns'|null, auth: { at, id }|null, chain: [names], destination:
+  // 'docker'|'host'|'lan'|'mixed'|'none', notConfigured: [ids], levelHidden: [ids] }.
+  function pathTopology(m, flow, level) {
+    const comps = {}; for (const c of (m && m.components) || []) if (c) comps[c.id] = c;
+    const tunnel = (m && m.mode) === 'tunnel';
+    const lvl = levelIndex(level);
+    const enabled = ((m && m.flows) || []).filter((f) => f && f.enabled);
+    const types = flow ? [flow.target && flow.target.type] : [...new Set(enabled.map((f) => f.target && f.target.type))];
+    const destination = !types.length || !types[0] ? 'none' : types.length > 1 ? 'mixed' : types[0] === 'docker' ? 'docker' : types[0] === 'host' ? 'host' : 'lan';
+    const chain = flow ? middlewareChain(flow) : [];
+    const usesAuth = flow ? flow.auth === 'authentik' || chain.some(isAuthMiddleware) : !!comps.identity && comps.identity.applicable !== false;
+    const configured = (id) => {
+      const c = comps[id];
+      if (!c || c.applicable === false) return false;
+      if (!flow) {
+        if (id === 'network') return destination === 'docker' || destination === 'mixed' || destination === 'none';
+        if (id === 'middleware') return enabled.some((f) => middlewareChain(f).length);
+        return true;
+      }
+      const local = flow.exposure === 'local';
+      if (['edge', 'tunnel', 'cloudflared', 'dns'].includes(id)) return tunnel && !local;
+      if (id === 'access') return flow.exposure === 'access';
+      if (id === 'middleware') return chain.length > 0;
+      if (id === 'network') return flow.target && flow.target.type === 'docker';
+      return true;
+    };
+    const notConfigured = []; const levelHidden = [];
+    const lanes = PATH_LANES.map(([zone, label, ids]) => [zone, label, ids.filter((id) => {
+      if (!comps[id]) return false;
+      if (!configured(id)) { notConfigured.push(id); return false; }
+      if (lvl === 0 && BEGINNER_HIDDEN.includes(id)) { levelHidden.push(id); return false; }
+      return true;
+    })]).filter(([, , ids]) => ids.length);
+    const lookup = comps.dns && configured('dns') ? 'dns' : null;
+    if (comps.dns && !lookup) notConfigured.push('dns');
+    const at = lvl === 0 || !lanes.some(([, , ids]) => ids.includes('middleware')) ? 'traefik' : 'middleware';
+    const auth = usesAuth && comps.identity ? { at, id: 'identity' } : null;
+    if (comps.identity && !auth) notConfigured.push('identity');
+    return { lanes, lookup, auth, chain: lvl >= 2 ? chain : [], chainText: chain.join(' → '), destination, notConfigured, levelHidden };
+  }
+
   // Pure: the availability line of one request-path check (POST /api/services/health).
   function pathAvailabilityText(r) {
     const a = r && r.availability;
@@ -865,6 +1014,7 @@
     STATUS, statusFromReview, worstStatus,
     formatBytes, splitEmails, isEmail,
     APP_FILTERS, APP_KIND_LABELS, PREFERENCE_LABELS, filterApps, appFilterCounts, appControls, coreHeadline, pathAvailabilityText,
+    foundationCards, overviewFigures, attentionItems, PATH_LANES, middlewareChain, pathTopology, isAuthMiddleware,
     suggestSubdomain, resolveHostnameInput, diagnosticTone,
     NAV_GROUPS, NAV_HUBS, navHubFor, navTabFor, navTabs,
   };

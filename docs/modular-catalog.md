@@ -167,7 +167,7 @@ appears in a list.
 | --- | --- |
 | Resolve the entry or reference; retrieve recipe and metadata | catalog loader / repository adapter |
 | Host compatibility, dependencies, storage and memory estimate, port/network/folder conflicts | `/api/catalog/plan` and `/api/provision/plan` (host adapter, resource check, port probe, existing installations) |
-| Configuration wizard (Express / Standard / Advanced / Expert) | Install wizard / New app review |
+| Configuration wizard (Beginner / Intermediate / Advanced / Expert) | Install wizard / New app review |
 | Installation plan, intended changes, explicit approval | plan + preview; agent plans need approval on the Claude Code page |
 | Create folders, write Compose and `.env`, generate or collect credentials | apply (folders only now; secrets only in `.env`, owner-only) |
 | Pull only this application's images; deploy with its dependencies | `docker compose pull` / `up` in the app folder |
@@ -197,7 +197,7 @@ on any drive.
 
 ## Configuration levels
 
-The four detail levels are Express, Standard, Advanced and Expert (stored as beginner, intermediate, advanced and
+The four detail levels are Beginner, Intermediate, Advanced and Expert (stored as beginner, intermediate, advanced and
 expert, so saved choices carry over). They change what is shown, never what is stored. Form values live in the page
 state and in the draft, so switching level keeps everything entered. Security findings, privilege warnings and
 public-exposure confirmations are shown at every level.

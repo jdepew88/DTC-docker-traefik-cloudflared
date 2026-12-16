@@ -98,7 +98,7 @@
       h('div', { class: 'actions' }, choose));
   }
 
-  // Express / Standard: a subdomain in front of the primary domain (Settings). Advanced / Expert: any allowed domain, or a
+  // Beginner / Intermediate: a subdomain in front of the primary domain (Settings). Advanced / Expert: any allowed domain, or a
   // full hostname. A pasted full hostname under the primary domain is reduced to its subdomain.
   function hostnameField(f, idp) {
     const pd = (S.data.primaryDomain && S.data.primaryDomain.domain) || '';

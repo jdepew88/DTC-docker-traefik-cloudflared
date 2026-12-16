@@ -23,7 +23,7 @@ The primary domain is resolved in this order:
 
 Changing it never rewrites existing hostnames.
 
-**Express and Standard** show `subdomain .primary-domain` and the resulting hostname:
+**Beginner and Intermediate** show `subdomain .primary-domain` and the resulting hostname:
 - a pasted `app.primary-domain` (or `https://…/`) becomes `app`;
 - a doubled suffix is removed;
 - invalid DNS labels are refused.

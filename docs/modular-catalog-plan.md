@@ -44,7 +44,7 @@ only if both change `catalog/apps/pihole.json`, which this branch does not).
 | Verification classifications | `testStatus` static/live | derived classification: DTC Verified / Recipe Available / External Repository / Custom Import / Limited Compatibility |
 | Bundles | none | `catalog/bundles.json` referencing ids; combined resource and dependency plan; individual deselection |
 | Resource awareness | per-app memoryMB/diskMB, host free RAM/disk | download size from registry manifests, measured vs upstream vs unknown labels, bundle totals, insufficient-resource warnings, shared images |
-| Four configuration levels | 4 UI levels | relabel as Express / Standard / Advanced / Expert; level switching already preserves form state (settings are kept in the draft, not the form) |
+| Four configuration levels | 4 UI levels | labelled Beginner / Intermediate / Advanced / Expert; level switching already preserves form state (settings are kept in the draft, not the form) |
 | Package hygiene | none | `tests/Test-PackageHygiene.ps1`: forbidden file types, size budget, personal values |
 | Claude skill | `/dtc` skill resolves Docker Hub/GitHub/Unraid links | resolve LinuxServer.io links and names through the same agent API; skill docs |
 
