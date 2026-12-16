@@ -14,6 +14,7 @@ Set-StrictMode -Version 2.0
 
 $script:MaxHeaderBytes = 16384
 $script:KeepAliveMax = 100
+$script:SkippedReads = 0
 $script:KeepAliveIdleSeconds = 5
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $script:StatusText = @{
@@ -194,7 +195,15 @@ function Start-HttpLoop {
             while ($total -lt 4 * $MaxBodyBytes) { $n = $stream.Read($drain, 0, $drain.Length); if ($n -le 0) { break }; $total += $n }
           } catch { }
         }
-        if ($request) {
+        # A read whose browser has already gone (the page that asked for it was left, and the browser cancelled the
+        # request) is not computed: nobody would see the answer, and the next page would wait behind it. Only GET is
+        # skipped; a change (any other method) always runs once it has been received.
+        $gone = $false
+        if ($request -and $request.Method -eq 'GET') {
+          try { $gone = $c.Client.Poll(0, [System.Net.Sockets.SelectMode]::SelectRead) -and $c.Available -eq 0 } catch { $gone = $true }
+          if ($gone) { $script:SkippedReads++ }
+        }
+        if ($request -and -not $gone) {
           $response = $null
           try { $response = & $Handler $request }
           catch { $response = @{ Status = 500; ContentType = 'application/json; charset=utf-8'; Body = (ConvertTo-Json -Compress @{ error = 'Internal error: ' + $_.Exception.Message }) } }

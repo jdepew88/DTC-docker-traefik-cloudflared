@@ -701,10 +701,10 @@ test('overview: local only shows cloudflared neutral (Local only), counts 2 cont
 });
 test('overview: Traefik card separates loaded routes from errors and from a configured (not verified) public dashboard', () => {
   const infra = { mode: 'tunnel', components: [], flows: [{ enabled: true, router: { status: 'enabled' } }, { enabled: true, router: { status: 'disabled' } }, { enabled: true, router: null }, { enabled: false }] };
-  const tr = L.foundationCards(core(), { mode: 'tunnel', dashboard: { publicUrl: 'https://tr.example.com/dashboard/' } }, infra)[1];
+  const tr = L.foundationCards(core(), { mode: 'tunnel', dashboard: { enabled: true, publicUrl: 'https://tr.example.com/dashboard/' } }, infra)[1];
   assert.strictEqual(tr.lines[1][1], '1 of 3 loaded · 1 with errors · 1 not loaded');
-  assert.match(tr.lines[2][1], /public route is configured \(tr\.example\.com\/dashboard\/\)/);
-  assert.doesNotMatch(tr.lines[2][1], /verified/i);
+  assert.match(tr.lines[2][1], /public: configured, not verified \(tr\.example\.com\/dashboard\/\)/);
+  assert.match(tr.lines[2][1], /On this PC: not checked/);
 });
 test('overview: figures count published services and application availability (stopped on purpose is not a problem)', () => {
   const f = L.overviewFigures({ counts: { total: 9, running: 3, stopped: 5, problem: 1 } }, { mode: 'tunnel', domains: [{ name: 'example.com' }], services: { total: 4, enabled: 3, published: 2 } });
@@ -867,6 +867,18 @@ test('identity: an unprotected local route says so; unknown facts stay "not chec
   const down = Object.fromEntries(L.authPolicyRows({ authMode: 'authentik', publish: true, access: { checked: false, error: 'no token' } }, null, { health: { Live: false, Message: 'refused' } }));
   assert.strictEqual(down['Provider connectivity'], 'Unreachable: refused');
   assert.strictEqual(down['Cloudflare Access'], 'Not checked: no token');
+});
+
+// --- Health accuracy (Milestone 6) ------------------------------------------------------------------------------------
+test('dashboard: "Public + local" is never claimed from configuration; each side needs its own evidence', () => {
+  const running = { stack: { TraefikApi: true, Containers: [{ Role: 'traefik', State: 'running' }] } };
+  let r = L.dashboardReach({ enabled: true, publicUrl: 'https://tr.example.com/dashboard/' }, running, null);
+  assert.deepStrictEqual([r.local.state, r.public.state], ['verified', 'configured']);
+  r = L.dashboardReach({ enabled: false }, { stack: { TraefikApi: false, Containers: [{ Role: 'traefik', State: 'running' }] } }, null);
+  assert.deepStrictEqual([r.local.state, r.public.state], ['unreachable', 'not-configured']);
+  r = L.dashboardReach({ enabled: true }, running, { dv: { checks: [{ id: 'local-dashboard', state: 'ok' }, { id: 'public-url', state: 'failed', message: '530' }] } });
+  assert.deepStrictEqual([r.local.state, r.public.state, r.public.why], ['verified', 'unreachable', '530']);
+  assert.strictEqual(L.dashboardReach({}, null, null).local.state, 'unchecked');
 });
 
 console.log(`\n${passed} passed, ${failures.length} failed`);

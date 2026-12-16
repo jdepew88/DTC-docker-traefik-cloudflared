@@ -36,6 +36,8 @@
     if (location.hash === target) route(); else location.hash = target;
   }
   function route() {
+    // A new page: cancel the slow reads of the page being left (webui\ui.js newPage).
+    if (U.newPage) U.newPage();
     let { page, sub } = parseHash();
     const pages = window.TPMPages || {};
     if (!pages[page]) page = !state.session.chosen ? 'projects' : installed() ? 'overview' : 'setup';
