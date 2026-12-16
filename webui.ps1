@@ -4106,6 +4106,7 @@ function Get-IdentityLauncher {
       openUrl = (Get-ServiceOpenUrl $s ([int]$Settings.HttpPort)); publish = [bool]$s.cloudflare.publish; enabled = [bool]$s.enabled
       authentikUrl = $(if ($protected -and $bb.Base) { "$($bb.Base)/if/admin/#/core/applications/$slug" } else { '' }); authentikUrlPublic = [bool]$bb.Public
       container = $ctr; router = $router; target = (Get-ServiceUrl $s); authMode = $mode; authModeLabel = (Get-AuthModeLabel $mode)
+      middlewares = @(@($(if ($s.PSObject.Properties['auth'] -and $s.auth -and [string]$s.auth.provider -eq 'authentik') { "$($s.name)-authentik" })) + @($(if ($s.PSObject.Properties['middlewares']) { $s.middlewares } else { @() })) | Where-Object { $_ })
       access = [ordered]@{ checked = [bool]$acc.Ok; error = $(if ($acc.Ok) { '' } else { [string]$acc.Error }); managedAppId = $managedId
         apps = @(@($coverage) | Where-Object { $_ } | ForEach-Object { [ordered]@{ id = $_.Id; name = $_.Name; pattern = $_.Pattern; wildcard = $_.Wildcard; pathOnly = $_.PathOnly; createdByTool = $_.CreatedByTool } }) }
       diagnosis = $diag

@@ -1065,6 +1065,31 @@
     });
   }
 
+  // --- Identity & Access (Milestone 5) --------------------------------------------------------------------------------
+  // Pure: the rows of one route's authentication policy. x: launcher entry (GET /api/identity), s: the service, d: the
+  // identity state. Identity checks (authentik, Cloudflare Access) are kept apart from bot protection (Turnstile, which
+  // DTC does not manage) and from the application's own login (which DTC never changes and usually cannot see).
+  function authPolicyRows(x, s, d) {
+    const mode = (x && x.authMode) || (s && s.auth === 'authentik' ? 'authentik' : 'none');
+    const ak = ['authentik', 'layered', 'layered-unconfirmed'].includes(mode) || (s && s.auth === 'authentik');
+    const publish = x ? !!x.publish : !!(s && s.publish);
+    const chain = (x && Array.isArray(x.middlewares) ? x.middlewares : []);
+    const health = d && d.health;
+    const acc = x && x.access;
+    const accApps = acc && acc.checked ? (acc.apps || []) : null;
+    return [
+      ['Published service', (x && x.service) || (s && s.name) || ''],
+      ['Hostname', (x && x.hostname) || (s && (s.hostnames || [])[0]) || ''],
+      ['Identity provider', ak ? 'authentik (ForwardAuth)' : 'None in front of the application'],
+      ['Traefik middlewares, in order', chain.length ? chain.join(' → ') : 'none'],
+      ['Provider connectivity', !ak ? 'Not used by this route' : !health ? 'Not checked' : health.Live ? (health.Ready ? 'authentik answers and is ready' : 'authentik answers, not ready') : `Unreachable: ${health.Message || 'no answer'}`],
+      ['Configuration', x && x.diagnosis ? (x.diagnosis.label || x.diagnosis.state) : 'Not checked'],
+      ['Cloudflare Access', !publish ? 'Not used (not published through Cloudflare)' : accApps === null ? `Not checked${acc && acc.error ? `: ${acc.error}` : ''}` : accApps.length ? `In front (${accApps.length} Access application${accApps.length > 1 ? 's' : ''})` : 'No Access application covers it'],
+      ['Bot protection (Cloudflare Turnstile)', 'Not managed by DTC. Turnstile is bot protection, not sign-in; set it in Cloudflare if you use it.'],
+      ['The application\'s own login', 'Not changed by DTC (never disabled); its status is not visible to DTC'],
+    ];
+  }
+
   // Pure: the availability line of one request-path check (POST /api/services/health).
   function pathAvailabilityText(r) {
     const a = r && r.availability;
@@ -1093,7 +1118,7 @@
     APP_FILTERS, APP_KIND_LABELS, PREFERENCE_LABELS, filterApps, appFilterCounts, appControls, coreHeadline, pathAvailabilityText,
     foundationCards, overviewFigures, attentionItems, PATH_LANES, middlewareChain, pathTopology, isAuthMiddleware,
     OWNERSHIP, appOwnership, appSourceText, routeAuthText, portText, appOpenTargets, appSecurityTargets, appMatches,
-    serviceReachability,
+    serviceReachability, authPolicyRows,
     suggestSubdomain, resolveHostnameInput, diagnosticTone,
     NAV_GROUPS, NAV_HUBS, navHubFor, navTabFor, navTabs,
   };
