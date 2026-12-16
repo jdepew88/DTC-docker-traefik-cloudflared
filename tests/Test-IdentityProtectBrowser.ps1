@@ -219,6 +219,13 @@ try {
   Test-Condition 'launcher: a redundant Cloudflare login is reported (banner + row), with its Access application' ($banner -match '1 application\(s\) ask visitors to sign in twice' -and $banner -match 'd\.idtest\.example' -and $rowD -match 'Redundant Cloudflare login' -and $rowD -match 'Cloudflare Access: d\.idtest\.example \(stack\)') "$banner || $rowD"
   Test-Condition 'launcher: no Authentik link uses the local 127.0.0.1 address' ([int](Js "[...document.querySelectorAll('.launcher-table a')].filter((a) => /127\.0\.0\.1/.test(a.href)).length") -eq 0) ''
   Shot 'identity-launcher'
+
+  # --- Milestone 5: administration bar and the authentication policy of one route --------------------------------
+  $ok = Go 'identity/apps/d?level=intermediate' "$panelReady && !!document.querySelector('#identity-policy') && !!document.querySelector('#identity-admin-bar')"
+  $pol = Js "JSON.stringify({ policy: document.querySelector('#identity-policy').innerText, bar: document.querySelector('#identity-admin-bar').innerText, admin: [...document.querySelectorAll('#identity-admin-bar a')].map((a) => a.textContent.trim() + '=' + a.getAttribute('href')), local: [...document.querySelectorAll('#identity-admin-bar a')].filter((a) => /127\.0\.0\.1/.test(a.getAttribute('href'))).length })" | ConvertFrom-Json
+  Test-Condition 'policy: the selected route shows provider, Access in front, the redundant-login problem, and Turnstile as bot protection not managed by DTC' ($ok -and $pol.policy -match 'Authentication policy: ' -and $pol.policy -match 'authentik \(ForwardAuth\)' -and $pol.policy -match 'Access application exists \(d\.idtest\.example \(stack\)\)' -and $pol.policy -match 'Redundant Cloudflare login' -and $pol.policy -match 'Turnstile' -and $pol.policy -match 'Not managed by DTC' -and $pol.policy -match 'never disabled') $pol.policy
+  Test-Condition 'administration: public authentik administration and protected applications are one click away; users and groups stay in authentik; no unverified local link' (($pol.admin -join ' ') -match 'Open authentik administration=https://auth\.idtest\.example/if/admin/' -and ($pol.admin -join ' ') -match 'Review protected applications=#identity/apps' -and $pol.bar -match 'Users and groups are created and managed in authentik' -and $pol.local -eq 0) ($pol | ConvertTo-Json -Compress)
+  Shot 'identity-policy'
   # Trace: read-only, shows which component asks for authentication first.
   $null = Js "[...document.querySelectorAll('tr[data-app=d] button')].find((b) => b.textContent === 'Trace').click(); true"
   $okT = Wait-PageCondition $cdp "!!document.querySelector('#id-trace-d')" 10
