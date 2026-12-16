@@ -160,6 +160,12 @@ try {
   $s = Invoke-WebUi $ui GET '/api/status'
   Test-Condition 'status: Docker checks, instance and not-running stack' ($s.Status -eq 200 -and $s.Data.docker.EngineRunning -and $s.Data.instance.stackName -eq "tpx-webui-$id" -and
     @($s.Data.stack.Containers | Where-Object { $_.State -eq 'missing' }).Count -eq 3) (Short $s)
+  # One page load (overview, health, infrastructure) shares one status reading; any change forgets it.
+  $s2 = Invoke-WebUi $ui GET '/api/overview'
+  Test-Condition 'status memo: a second request within seconds reuses the same Docker and Traefik reading' ($s2.Status -eq 200 -and $s.Data.readAt -and $s2.Data.status.readAt -eq $s.Data.readAt) "$($s.Data.readAt) / $($s2.Data.status.readAt)"
+  $null = Invoke-WebUi $ui POST '/api/validate' @{}
+  $s3 = Invoke-WebUi $ui GET '/api/status'
+  Test-Condition 'status memo: a change (POST) makes the next request read Docker again' ($s3.Status -eq 200 -and $s3.Data.readAt -and $s3.Data.readAt -ne $s.Data.readAt) "$($s.Data.readAt) / $($s3.Data.readAt)"
 
   # --- Cloudflare token ----------------------------------------------------------------------------------------------
   $r = Invoke-WebUi $ui POST '/api/cloudflare/token' @{ token = 'not a token' }

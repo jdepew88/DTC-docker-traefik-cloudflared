@@ -339,7 +339,21 @@ function Assert-Confirmed($Body) {
 
 # --- Status ----------------------------------------------------------------------------------------------------
 
+# One Overview load asks for /api/overview, /api/health and /api/infrastructure. They share one status reading (Docker,
+# Traefik's API, the registry) for a few seconds instead of each querying Docker again. Any change (a non-GET request)
+# and any other deployment forget it (Clear-StatusMemo).
+$script:StatusMemo = $null
+$script:TunnelMemo = $null
+$script:StatusMemoSeconds = 3
+$script:TunnelMemoSeconds = 10
+function Clear-StatusMemo { $script:StatusMemo = $null; $script:TunnelMemo = $null }
 function Get-StatusData {
+  if ($script:StatusMemo -and $script:StatusMemo.path -eq $InstallPath -and ((Get-Date) - $script:StatusMemo.at).TotalSeconds -lt $script:StatusMemoSeconds) { $script:StatusMemo.hits++; return $script:StatusMemo.data }
+  $data = Get-StatusDataUncached
+  $script:StatusMemo = @{ at = (Get-Date); path = $InstallPath; data = $data; hits = 0 }
+  return $data
+}
+function Get-StatusDataUncached {
   $settings = Get-Settings
   $docker = Get-DockerStatus
   $stack = Get-StackStatus -Settings $settings -SkipDocker:(-not $docker.EngineRunning)
@@ -355,6 +369,7 @@ function Get-StatusData {
   $cfConfig = Read-CloudflareConfig -Settings $settings
   $token = Get-CloudflareApiTokenInfo -Settings $settings
   return [ordered]@{
+    readAt     = (Get-Date).ToString('o')
     instance   = [ordered]@{ installPath = $InstallPath; installed = (Test-Installed); stackName = $settings.StackName; httpPort = $settings.HttpPort; dashboardPort = $settings.DashboardPort; proxyNetwork = $settings.ProxyNetwork; tunnelSubnet = $settings.TunnelSubnet; sourcePath = $here; canInstall = (Test-Path -LiteralPath (Join-Path $here 'install.ps1')) }
     docker     = $docker
     stack      = $stack
@@ -3436,6 +3451,13 @@ function Invoke-ServiceHealth($Body) {
 # The recorded tunnel as Cloudflare reports it (one read-only GET), or $null without a readable token.
 function Get-TunnelInfo($Settings, $Status, $Cf) {
   if (-not ($Status.cloudflare.tokenStored -and $Status.cloudflare.tokenReadable -and $Cf.accountId -and $Cf.tunnelId)) { return $null }
+  $key = "$InstallPath|$($Cf.accountId)|$($Cf.tunnelId)"
+  if ($script:TunnelMemo -and $script:TunnelMemo.key -eq $key -and ((Get-Date) - $script:TunnelMemo.at).TotalSeconds -lt $script:TunnelMemoSeconds) { return $script:TunnelMemo.data }
+  $info = Get-TunnelInfoUncached $Settings $Cf
+  $script:TunnelMemo = @{ at = (Get-Date); key = $key; data = $info }
+  return $info
+}
+function Get-TunnelInfoUncached($Settings, $Cf) {
   try {
     $t = Invoke-CloudflareApi -Settings $Settings -Path "/accounts/$($Cf.accountId)/cfd_tunnel/$($Cf.tunnelId)"
     return [ordered]@{ name = [string]$t.name; status = [string]$t.status; connections = @($(if ($t.PSObject.Properties['connections']) { $t.connections } else { @() })).Count; error = '' }
@@ -3508,6 +3530,12 @@ function Get-OverviewData {
   }
   if ($status.cloudflare.tokenStored -and -not $status.cloudflare.tokenReadable) { $warnings += 'The stored Cloudflare API token cannot be decrypted by this Windows account.' }
   if ($tunnel -and $tunnel.status -ne 'healthy' -and $mode -eq 'tunnel') { $warnings += "Cloudflare reports the tunnel as '$($tunnel.status)'." }
+  # The same problems as structured notices, without the container and tunnel states: those come from the core
+  # infrastructure model (GET /api/health), so the Overview names each problem once. target = the page that fixes it.
+  $notices = @()
+  if ($installed -and $status.services.drift -gt 0) { $notices += [ordered]@{ id = 'route-drift'; tone = 'warn'; text = "$($status.services.drift) route file(s) differ from the service registry."; target = 'services' } }
+  if ($installed -and @($issues).Count -gt 0) { $notices += [ordered]@{ id = 'service-errors'; tone = 'err'; text = "$(@($issues).Count) service definition error(s)."; target = 'services' } }
+  if ($status.cloudflare.tokenStored -and -not $status.cloudflare.tokenReadable) { $notices += [ordered]@{ id = 'token-unreadable'; tone = 'err'; text = 'The stored Cloudflare API token cannot be decrypted by this Windows account.'; target = 'cloudflare' } }
   $recent = @()
   $file = Join-Path $InstallPath 'logs\webui-audit.log'
   if (Test-Path -LiteralPath $file) {
@@ -3521,7 +3549,7 @@ function Get-OverviewData {
   return [ordered]@{
     installed = $installed; mode = $mode; status = $status; dashboard = $dash; tunnel = $tunnel; upgrade = $upgrade; path = $InstallPath
     domains = @($cf.domains); services = [ordered]@{ total = $services.Count; enabled = @($services | Where-Object { $_.enabled }).Count; published = @($services | Where-Object { $_.enabled -and $_.cloudflare.publish }).Count }
-    warnings = $warnings; recent = $recent
+    warnings = $warnings; notices = $notices; recent = $recent
   }
 }
 
@@ -3569,6 +3597,7 @@ function ConvertTo-HealthRouteView($Service) {
 }
 
 function Get-HealthData([bool]$Fresh = $false) {
+  if ($Fresh) { Clear-StatusMemo }
   if (-not $Fresh -and $script:HealthCache -and ((Get-Date) - $script:HealthCache.at).TotalSeconds -lt 15) { return $script:HealthCache.data }
   $settings = Get-Settings
   $installed = Test-Installed
@@ -7325,6 +7354,8 @@ function Invoke-AgentRequest($Request) {
 function Invoke-ApiRoute($Request, $Body) {
   $m = $Request.Method
   $p = $Request.Path
+  # A change may alter what Docker, Traefik or Cloudflare report: neither it nor what follows reads the memo.
+  if ($m -ne 'GET') { Clear-StatusMemo }
   # Until a deployment is chosen, nothing may change any folder: only the project and manager actions are allowed.
   if (-not $State.Chosen -and $m -ne 'GET' -and -not ($p.StartsWith('/api/projects/') -or $p.StartsWith('/api/launcher/') -or $p -eq '/api/manager/stop')) {
     Stop-Request 409 'Choose a deployment first (open an existing one or start a new one).'
@@ -7674,7 +7705,7 @@ function Invoke-Request($Request) {
     return New-JsonResponse ([ordered]@{ signedOut = $true }) 200 @{ 'Set-Cookie' = "$($State.Cookie)=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0" }
   }
   try {
-    $data = Invoke-ApiRoute $Request $body
+    try { $data = Invoke-ApiRoute $Request $body } finally { if ($Request.Method -ne 'GET') { Clear-StatusMemo } }
     if ($Request.Path -eq '/api/session') { $data = [ordered]@{ ok = $true; csrf = $session.Csrf; installPath = $InstallPath; chosen = [bool]$State.Chosen; canStop = [bool]$StopFile; startMode = $StartMode; launcher = [bool]$LauncherStateDir; remembered = [bool]$SessionFile } }
     if ($data -is [pscustomobject] -and $data.PSObject.Properties['IsDownload']) {
       $h = @{} + $SecurityHeaders

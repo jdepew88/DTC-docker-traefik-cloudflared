@@ -78,6 +78,7 @@ $stoppedApps = @(foreach ($n in 'arcane', 'channels-dvr', 'dispatcharr', 'rocket
 $sum = Get-HealthSummary $core @() $stoppedApps
 Test-Condition '1. core healthy while every optional application is stopped: infrastructure ok, 5 stopped, 0 problems' ($core.state -eq 'ok' -and $sum.infrastructure.state -eq 'ok' -and $sum.applications.stopped -eq 5 -and $sum.applications.problem -eq 0 -and @($stoppedApps | Where-Object { $_.status.tone -ne 'neutral' }).Count -eq 0) ($sum | ConvertTo-Json -Depth 4 -Compress)
 Test-Condition '1. the core lists only Manager, Docker, Traefik, socket proxy and cloudflared' ((@($core.components | ForEach-Object { $_.id }) -join ',') -eq 'manager,docker,traefik,socket-proxy,cloudflared') ''
+Test-Condition '1. groups: Docker, Traefik and cloudflared are the foundation; the socket proxy supports Traefik' ((@($core.components | ForEach-Object { "$($_.id)=$($_.group)" }) -join ',') -eq 'manager=manager,docker=foundation,traefik=foundation,socket-proxy=supporting,cloudflared=foundation') (@($core.components | ForEach-Object { "$($_.id)=$($_.group)" }) -join ',')
 # 2. Traefik stopped unexpectedly / API down.
 $c2 = Get-CoreInfrastructureState (New-CoreFacts -States @{ traefik = 'exited' })
 $c2b = Get-CoreInfrastructureState (New-CoreFacts -Api $false)

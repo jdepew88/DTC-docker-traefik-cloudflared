@@ -265,9 +265,13 @@ function Merge-NetworkState($State, $Network) {
   return $State
 }
 
+# group: 'foundation' for the three products a deployment is built on (Docker, Traefik, cloudflared), 'supporting' for
+# components that only serve one of them (the socket proxy serves Traefik), 'manager' for this website.
+$script:CoreGroups = @{ docker = 'foundation'; traefik = 'foundation'; cloudflared = 'foundation'; 'socket-proxy' = 'supporting'; manager = 'manager' }
 function New-CoreComponent([string]$Id, [string]$Label, [string]$State, [string]$Detail, [bool]$Required = $true) {
   $tone = @{ ok = 'ok'; running = 'live'; warning = 'warn'; failed = 'err'; disabled = 'neutral'; unknown = 'neutral' }[$State]
-  return [ordered]@{ id = $Id; label = $Label; state = $State; tone = $tone; detail = $Detail; required = $Required }
+  $group = $(if ($script:CoreGroups.ContainsKey($Id)) { $script:CoreGroups[$Id] } else { 'supporting' })
+  return [ordered]@{ id = $Id; label = $Label; state = $State; tone = $tone; detail = $Detail; required = $Required; group = $group }
 }
 
 # Pure: core infrastructure. $Facts: { installed; mode ('tunnel'|'local'); docker {EngineRunning}; containers (role ->
