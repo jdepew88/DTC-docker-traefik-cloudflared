@@ -115,6 +115,8 @@ $m4 = ConvertTo-InfrastructureModel -Facts (New-Facts @{ targets = [ordered]@{ '
 Test-Condition 'model: a stopped application container is not a failure (running not checked, network not evaluated)' ($null -eq (Get-Dim $m4 'app' 'running') -and $null -eq (Get-Dim $m4 'app' 'reachable') -and @((Get-Component $m4 'app').evidence | Where-Object { $_.ok -eq $false }).Count -eq 0) ''
 $m4b = ConvertTo-InfrastructureModel -Facts (New-Facts @{ targets = [ordered]@{ 'uptime-kuma' = [ordered]@{ exists = $true; state = 'exited'; health = ''; image = 'x'; exitCode = 3; oomKilled = $false; restartCount = 0 } } })
 Test-Condition 'model: a crashed application container (error exit) is a failure of that application' ((Get-Dim $m4b 'app' 'running') -eq $false) ''
+$m4c = ConvertTo-InfrastructureModel -Facts (New-Facts @{ targets = [ordered]@{ 'uptime-kuma' = [ordered]@{ exists = $true; state = 'exited'; health = ''; image = 'x'; exitCode = 2; oomKilled = $false; restartCount = 0; stopRequested = $true } } })
+Test-Condition 'model: an error exit after a stop request (docker stop) is a stop, not a failure (same evidence as the health model)' ($null -eq (Get-Dim $m4c 'app' 'running') -and @((Get-Component $m4c 'app').evidence | Where-Object { $_.ok -eq $false }).Count -eq 0) ''
 $net = New-Facts
 $net.networks.proxy.containers = @([ordered]@{ name = 'demo-traefik'; ipv4 = '172.20.0.2' })
 $m5 = ConvertTo-InfrastructureModel -Facts $net
@@ -281,12 +283,13 @@ else {
       $null = Invoke-PageScript $cdp "document.querySelector('[data-foundation=traefik] .fd-more').click(); true"
       $ok = Wait-PageCondition $cdp "location.hash === '#overview' && document.querySelector('#xp-detail-title') && document.querySelector('#xp-detail-title').textContent.includes('Traefik')" 15
       Test-Condition 'overview: a foundation card opens its component in the request flow on the same page' $ok ''
-      # The backend stops: the path is blocked at the application.
+      # The backend is stopped on purpose (docker stop; whoami exits with code 2 on SIGTERM): Docker's stop event makes it
+      # a stopped application - neutral, as in the health model - not a failure of the path (Milestone 8 consistency fix).
       $null = Invoke-Docker stop "$stack-whoami"
-      $null = & $go 'explorer' "document.querySelectorAll('.xp-diagram .xp-node').length >= 6"
-      $null = Wait-PageCondition $cdp "document.querySelector('.xp-node[data-id=app].err')" 15
-      $blockedText = [string](Invoke-PageScript $cdp "document.querySelector('.callout.err') ? document.querySelector('.callout.err').innerText : ''")
-      Test-Condition 'failure: a stopped backend marks the application as a problem and explains where requests stop' ([bool](Invoke-PageScript $cdp "!!document.querySelector('.xp-node[data-id=app].err')") -and $blockedText -match 'needs attention') $blockedText
+      $null = & $go 'explorer' "document.querySelectorAll('.xp-diagram .xp-node').length >= 6 && document.querySelector('[data-xp-ready]')"
+      $null = Wait-PageCondition $cdp "/stopped/.test((document.querySelector('.xp-node[data-id=app] .xp-sub') || {}).textContent || '')" 20
+      $st = Invoke-PageScript $cdp "JSON.stringify({ err: !!document.querySelector('.xp-node[data-id=app].err'), sub: (document.querySelector('.xp-node[data-id=app] .xp-sub') || {}).textContent, blocked: document.querySelector('.callout.err') ? document.querySelector('.callout.err').innerText : '' })" | ConvertFrom-Json
+      Test-Condition 'stopped on purpose: a backend stopped with docker stop is shown as stopped (neutral), not as a failure blocking the path' (-not $st.err -and $st.sub -match 'stopped' -and -not $st.blocked) ($st | ConvertTo-Json -Compress)
       if ($ScreenshotDir) { Save-PageScreenshot $cdp (Join-Path $ScreenshotDir 'explorer-backend-stopped-1366.png') }
       Test-Condition 'no JavaScript errors' ($cdp.Errors.Count -eq 0) ($cdp.Errors -join ' | ')
     }

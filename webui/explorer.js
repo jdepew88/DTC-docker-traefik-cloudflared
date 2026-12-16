@@ -236,7 +236,11 @@
         case 'identity': return flow.auth === 'authentik' ? 'authentik sign-in required' : 'not used by this app';
         case 'service': return flow.service ? arr(flow.service.servers).join(', ') : 'not loaded';
         case 'network': return flow.target.type === 'docker' ? m.instance.proxyNetwork : flow.target.type === 'host' ? 'host.docker.internal' : 'LAN routing';
-        case 'app': return `${flow.target.host}:${flow.target.port}${flow.target.type === 'docker' ? '' : flow.target.type === 'host' ? ' (Windows)' : ' (LAN)'}`;
+        case 'app': {
+          // The followed service's application state from the model (running, stopped on purpose, failed, external).
+          const ap = arr(f.applications).find((x) => x && x.name === flow.name);
+          return `${flow.target.host}:${flow.target.port}${flow.target.type === 'docker' ? '' : flow.target.type === 'host' ? ' (Windows)' : ' (LAN)'}${ap && ap.state !== 'running' && ap.text ? ` · ${String(ap.text).toLowerCase()}` : ''}`;
+        }
         default: break;
       }
     }
