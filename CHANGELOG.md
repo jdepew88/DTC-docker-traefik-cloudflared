@@ -3,6 +3,36 @@
 Versions are the manager version (`ManagerVersion` in `lib\TraefikProxy.psm1`, shown on the Overview and by
 `GET /api/status`). Earlier history is in the Git log.
 
+## Unreleased: interface consolidation (branch feature/ui-consolidation)
+
+Fewer places to perform operations, not fewer operations. Every earlier address still opens its page.
+
+- **Navigation:** sidebar groups Manage (Overview, Applications, Published Services, Identity & Access),
+  Infrastructure (Cloudflare, Traefik), Maintenance (Backups, Diagnostics, Settings, Claude Code) and Resources (Help &
+  Learning). Detail levels are named Beginner, Intermediate, Advanced and Expert (saved choices carry over).
+- **Overview:** one page with the Infrastructure Explorer. One status from the core health model; Docker, Traefik and
+  cloudflared foundation cards (the socket proxy as Docker's supporting component; cloudflared "Local only" without a
+  tunnel); key figures; one Needs attention list; one Verify end to end button. The request flow draws only
+  configured components, DNS as a lookup, authentik ForwardAuth as a side call, each middleware from Advanced, and the
+  backend by kind (container, this PC, LAN device). `#explorer` opens the Overview at the request flow.
+- **Applications:** one list joining runtime state and ownership (DTC Managed / Integrated / Observed, route only,
+  outside Docker), with Open application, Configure security, containers with images and ports as Docker reports
+  them, routes, ownership-gated actions and search. Starting, stopping, logs and the expected state moved here from
+  the Overview. Two tabs: All applications and Add application (catalog, link, Compose, Unraid template, existing
+  containers, services outside Docker).
+- **Published Services:** "Route loaded" is configuration; backend, local and public reachability come only from
+  checks (Check health, Check all). Traefik router, rule, entry points and middleware order at Advanced. One Add
+  published service. Search.
+- **Identity & Access:** an authentik administration bar (the local address only when authentik answered there) and
+  the authentication policy of the selected route: provider, middleware order, provider connectivity, Cloudflare
+  Access, Turnstile (not managed by DTC: bot protection, not sign-in) and the application's own login.
+- **Health accuracy:** the Traefik dashboard's local and public addresses each show verified, unreachable,
+  configured, not configured or not checked; "Public + local" is no longer claimed from configuration.
+- **Responsiveness:** leaving a page cancels its slow read-only requests and the server skips reads whose browser has
+  gone (the server stays single-threaded); the Overview's three requests share one Docker / Traefik reading.
+- **Local server keep-alive** (also in 1.5.0): fixes pages that stayed blank when a browser gave up on new loopback
+  connections.
+
 ## 1.5.0 (2026-12-01)
 
 A consolidated release: the modular catalog, health layers, the simplified integration workflow and the responsive
