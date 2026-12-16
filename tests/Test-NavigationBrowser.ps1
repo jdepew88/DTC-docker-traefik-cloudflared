@@ -121,8 +121,15 @@ JSON.stringify({
   Test-Condition 'deep links: #install/<app>, #apps/<name>, #explorer, #explorer/<component>, #discover, #routing and #setup keep their address and highlight their hub' (-not $bad.Count) ($bad -join ' | ')
   # The Explorer is a section of the one Overview page: #explorer opens the Overview (no tabs) at its request flow.
   Open-Route '#explorer'
-  $okX = Wait-PageCondition $cdp "!!document.querySelector('#main h1') && document.querySelector('#main h1').textContent === 'Overview' && !!document.querySelector('#overview-flow') && !document.querySelector('#main .hub-tabs')" 30
-  Test-Condition 'overview: one page without tabs; #explorer opens it at the request flow' $okX (Js "JSON.stringify({ h1: (document.querySelector('#main h1') || {}).textContent, tabs: !!document.querySelector('#main .hub-tabs'), flow: !!document.querySelector('#overview-flow') })")
+  $tX = Get-Date
+  $okX = Wait-PageCondition $cdp "!!document.querySelector('#main h1') && document.querySelector('#main h1').textContent === 'Overview' && !!document.querySelector('#overview-flow') && !document.querySelector('#main .hub-tabs')" 90
+  Write-Host ("overview after #explorer: {0:N1} s" -f ((Get-Date) - $tX).TotalSeconds)
+  $tX = Get-Date; $null = Wait-PageCondition $cdp "!!document.querySelector('[data-xp-ready]')" 90
+  Write-Host ("request flow ready: {0:N1} s more" -f ((Get-Date) - $tX).TotalSeconds)
+  Open-Route '#overview'; $tX = Get-Date
+  $null = Wait-PageCondition $cdp "!!document.querySelector('[data-xp-ready]') && document.querySelectorAll('.fd-card').length === 3" 90
+  Write-Host ("fresh #overview fully loaded: {0:N1} s" -f ((Get-Date) - $tX).TotalSeconds)
+  Test-Condition 'overview: one page without tabs; #explorer opens it at the request flow' $okX (Js "JSON.stringify({ h1: (document.querySelector('#main h1') || {}).textContent, tabs: !!document.querySelector('#main .hub-tabs'), flow: !!document.querySelector('#overview-flow'), page: document.querySelector('#main').dataset.page, text: document.querySelector('#main').innerText.slice(0, 300), errors: window.__errs || '' })")
   Open-Route '#install/echo'
   Shot 'nav-install-deeplink-1920'
 

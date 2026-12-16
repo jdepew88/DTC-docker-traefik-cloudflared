@@ -4,7 +4,9 @@ DTC is a deployment and management platform. Installing many applications and st
 normal way to use it. Before 1.5.0, the Infrastructure Explorer's application hop combined the state of every enabled
 route, so any stopped container (and its missing network endpoint) turned it into a red "Problem". The per-route
 health check also reported a stopped backend as a failure. Health is now reported in separate layers
-(`lib\AppStatus.psm1`, `GET /api/health`, Overview page).
+(`lib\AppStatus.psm1`, `GET /api/health`). The Overview shows the core layer (status and the Docker, Traefik and
+cloudflared cards) and counts applications, listing only failing or Always-running applications that are down;
+the full application list with its controls is on Applications.
 
 ## Layers
 
@@ -38,7 +40,7 @@ Evidence is used, not guessed:
 
 ## Expected state (operational preference)
 
-Stored in `config\app-preferences.json` and changed from each application's details on the Overview.
+Stored in `config\app-preferences.json` and changed from each application's details on Applications.
 
 | Preference | Meaning |
 | --- | --- |

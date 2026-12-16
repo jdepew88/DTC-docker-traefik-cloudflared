@@ -5,7 +5,7 @@ three layout modes, connection methods and the publication settings.
 
 ## Shared layout
 
-- **Page width.** Operational pages (Overview, Explorer, Services, Applications, App Catalog, Installed apps,
+- **Page width.** Operational pages (Overview with its request flow, Services, Applications, App Catalog, Installed apps,
   Identity & Access, Cloudflare, Backups, Diagnostics) use the available width, up to 2400px. Reading pages (Help,
   Settings, Setup journey, the deployment chooser) keep a reading width of 1180px. Paragraphs never run wider than
   about 110 characters, whatever the page width.
