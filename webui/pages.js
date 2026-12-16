@@ -241,7 +241,7 @@
     // An add form in progress survives leaving the page and coming back (and the browser's back and forward buttons).
     if (ctx.state.sub === 'add') { if (s.forms.svc && !s.forms.svc.editing) renderForm(ctx); else openForm(ctx, null); }
     const hm = /^health\/(.+)$/.exec(ctx.state.sub || '');
-    if (hm && P.serviceHealth) P.serviceHealth($('#health-host'), decodeURIComponent(hm[1]));
+    if (hm && P.serviceHealth) P.serviceHealth($('#health-host'), decodeURIComponent(hm[1]), { onResult: onResult(decodeURIComponent(hm[1])) });
   };
 
   function openForm(ctx, view) {

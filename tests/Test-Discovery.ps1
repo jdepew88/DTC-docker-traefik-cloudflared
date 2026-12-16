@@ -314,6 +314,10 @@ else {
       $ht = [string](Invoke-PageScript $cdp "document.querySelector('#health-host') ? document.querySelector('#health-host').innerText : ''")
       Test-Condition 'wizard: after publishing, the request-path health is shown (app answers; Cloudflare checks not performed)' ($ok -and $ht -match 'Application HTTP response' -and $ht -match 'answered HTTP 200' -and $ht -match 'not checked') $ht
       if ($ScreenshotDir) { Save-PageScreenshot $cdp (Join-Path $ScreenshotDir 'service-health-1366.png') }
+      # Milestone 4: route configuration and reachability are separate; reachability comes only from the check.
+      $null = Wait-PageCondition $cdp "!!document.querySelector('.svc-reach[data-reach=""my-site""] li[data-check=http][data-state=verified]')" 15
+      $rc = Invoke-PageScript $cdp "JSON.stringify({ chip: document.querySelector('.svc-row[data-service=""my-site""] td.svc-route .chip').textContent, reach: [...document.querySelectorAll('.svc-reach[data-reach=""my-site""] li')].map((l) => l.dataset.check + ':' + l.dataset.state), others: [...document.querySelectorAll('.svc-reach:not([data-reach=""my-site""]) li')].map((l) => l.dataset.state) })" | ConvertFrom-Json
+      Test-Condition 'published services: the route says "Route loaded"; backend and local reach come from the check; public is "Not published"; unchecked services stay "Not checked"' ($rc.chip -eq 'Route loaded' -and (@($rc.reach) -join ',') -eq 'backend:verified,http:verified,public:unused' -and -not (@($rc.others) | Where-Object { $_ -eq 'verified' })) ($rc | ConvertTo-Json -Compress)
       $ok = & $go 'explorer' "document.querySelector('#xp-follow') && document.querySelector('[data-xp-ready]')"
       $null = Invoke-PageScript $cdp "(() => { const s = document.querySelector('#xp-follow'); s.value = 'my-site'; s.dispatchEvent(new Event('change')); })(); true"
       $null = Invoke-PageScript $cdp "[...document.querySelectorAll('.xp-toolbar button')].find((b) => b.textContent.includes('Check health')).click(); true"
