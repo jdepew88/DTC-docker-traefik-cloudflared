@@ -147,6 +147,19 @@ try {
   # --- Services across widths ---------------------------------------------------------------------------------------------
   $ok = Go 'services?level=intermediate' $svcReady
   Test-Condition 'services: the page renders the fixture services' $ok ''
+  # Milestone 7: search, and guidance that steps aside at the higher levels.
+  $total = [int](Js "document.querySelectorAll('.svc-row').length")
+  $null = Js "(() => { const s = document.querySelector('#svc-search'); s.value = 'guacamole'; s.dispatchEvent(new Event('input')); })(); true"
+  $shown = [int](Js "[...document.querySelectorAll('.svc-row')].filter((r) => !r.hidden).length")
+  $count = [string](Js "document.querySelector('#svc-search-count').textContent")
+  Test-Condition 'services: search narrows the list by name or hostname and says how many match' ($total -gt 3 -and $shown -eq 1 -and $count -eq "1 of $total shown") "total $total shown $shown '$count'"
+  $null = Js "(() => { const s = document.querySelector('#svc-search'); s.value = ''; s.dispatchEvent(new Event('input')); })(); true"
+  $noteInt = [bool](Js "!!document.querySelector('#svc-identity-note') && document.querySelector('#svc-identity-note').checkVisibility()")
+  $null = Go 'services?level=expert' $svcReady
+  $noteExp = [bool](Js "!!document.querySelector('#svc-identity-note') && document.querySelector('#svc-identity-note').checkVisibility()")
+  $rowsExp = [int](Js "[...document.querySelectorAll('.svc-row')].filter((r) => !r.hidden).length")
+  Test-Condition 'levels: guidance shown at Intermediate steps aside at Expert; every service row stays' ($noteInt -and -not $noteExp -and $rowsExp -eq $total) "intermediate $noteInt expert $noteExp rows $rowsExp"
+  $ok = Go 'services?level=intermediate' $svcReady
   $widths = @(2560, 1920, 1440, 1280, 1024, 960, 768, 600, 390, 320)
   $modes = @{}
   foreach ($w in $widths) {

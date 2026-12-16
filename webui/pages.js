@@ -189,18 +189,37 @@
       return [row, h('tr', { class: 'svc-detail', id: `svc-detail-${sv.name}`, hidden: true }, cell)];
     });
     const anyAuthentik = s.services.some((v) => svcAuthentik(v.service));
+    // Search (Milestone 7): name, hostname or backend; the rows stay in place, non-matching ones are hidden.
+    const svcSearch = h('input', { type: 'search', id: 'svc-search', placeholder: 'Search name, hostname or backend', 'aria-label': 'Search published services', autocomplete: 'off', value: s.svcQuery || '' });
+    const applySearch = () => {
+      const q = (s.svcQuery = svcSearch.value.trim().toLowerCase());
+      let shown = 0;
+      s.services.forEach((v) => {
+        const sv = v.service;
+        const hay = [sv.name, sv.displayName, v.url, ...arr(sv.hostnames)].filter(Boolean).join(' ').toLowerCase();
+        const hit = !q || hay.includes(q);
+        const row = document.getElementById(`svc-row-${sv.name}`);
+        if (row) row.hidden = !hit;
+        if (!hit) { const d = document.getElementById(`svc-detail-${sv.name}`); if (d) d.hidden = true; }
+        if (hit) shown += 1;
+      });
+      const n = document.getElementById('svc-search-count');
+      if (n) n.textContent = q ? `${shown} of ${s.services.length} shown` : '';
+    };
+    svcSearch.addEventListener('input', applySearch);
     fill(main,
       head('Manage', 'Published Services', 'Each service maps a hostname to an app and decides how it is published. A loaded route is configuration; only a check shows that the backend and the addresses answer. Every change is previewed first.',
         s.services.some((v) => v.service.enabled) ? h('button', { type: 'button', class: 'btn', id: 'svc-check-all', onclick: (e) => checkAll(e.currentTarget) }, icon('pulse'), 'Check all') : null),
       P.serviceEntryPoints ? P.serviceEntryPoints(ctx) : h('button', { type: 'button', class: 'btn primary', onclick: () => openForm(ctx, null) }, icon('plus'), 'Add a service'),
       !data.traefikUp ? h('div', { class: 'callout warn' }, h('p', null, 'Traefik is not answering, so route status is unknown. Changes are still validated and saved.')) : null,
       arr(data.drift).length ? h('div', { class: 'callout warn' }, h('p', null, `${arr(data.drift).length} generated route file(s) do not match the registry. Re-save a service or use services.ps1 apply.`)) : null,
-      h('div', { class: 'callout svc-identity-note', id: 'svc-identity-note' },
+      U.guide('intermediate', h('div', { class: 'callout svc-identity-note', id: 'svc-identity-note' },
         h('p', null, h('strong', null, 'Sign-in: '), 'Configure Authentik authentication and application permissions from the Identity & Access page. ',
           h('span', { class: 'muted' }, anyAuthentik ? `${s.services.filter((v) => svcAuthentik(v.service)).length} of ${s.services.length} service(s) use authentik sign-in.` : 'No service uses authentik sign-in yet.')),
-        h('a', { class: 'btn small', href: '#identity/apps' }, icon('lock'), 'Go to Identity & Access')),
+        h('a', { class: 'btn small', href: '#identity/apps' }, icon('lock'), 'Go to Identity & Access'))),
       formHost,
       h('section', { class: 'card health-host', id: 'health-host', 'aria-live': 'polite' }),
+      s.services.length > 3 ? h('div', { class: 'svc-search' }, svcSearch, h('span', { class: 'small muted', id: 'svc-search-count', 'aria-live': 'polite' })) : null,
       h('div', { class: 'svc-table-wrap' }, h('table', { class: 'table svc-table' }, h('caption', { class: 'sr-only' }, 'Services'),
         h('thead', null, h('tr', null,
           h('th', { scope: 'col', class: 'svc-name' }, 'Service'), h('th', { scope: 'col', class: 'svc-host' }, 'Hostname'), h('th', { scope: 'col', class: 'svc-dest' }, 'Destination'),
@@ -208,6 +227,7 @@
         h('tbody', null, rows)), s.services.length ? null : h('p', { class: 'empty' }, 'No services yet. Choose one of the three ways above to publish your first app.')),
       h('p', { class: 'muted small', 'data-help-host': '' }, 'Seeing 404 or 502 in the browser? ', help('http-errors', 'HTTP errors')),
       gate('advanced', h('p', { class: 'muted small' }, 'This tool covers basic publishing. For middleware chains, certificates, load balancing or plugins use Traefik\'s own configuration (a hand-written .yml in traefik\\dynamic) or a dedicated Traefik manager as a separate product.')));
+    if (s.svcQuery) applySearch();
     // Connection methods and container state load after the table (one read-only Docker inspect); the table never waits.
     if (s.services.length) {
       api('GET', '/api/services/connections').then((r) => {

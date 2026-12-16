@@ -450,7 +450,7 @@
     const blocked = L.firstBlocked(m.components, order);
     fill(host,
       h('div', { class: 'card-head' }, h('h2', { id: 'xp-title' }, 'Request flow'), help('reverse-proxy', 'Reverse proxy')),
-      h('p', { class: 'muted small' }, isEasy() ? 'Follow a visit from a browser to your app. Select any box to learn what it does and how it is doing.' : 'Each component a request passes, in order, with what has actually been established about it. Select one for details; follow one published service to see its own path.'),
+      U.guide('intermediate', h('p', { class: 'muted small' }, isEasy() ? 'Follow a visit from a browser to your app. Select any box to learn what it does and how it is doing.' : 'Each component a request passes, in order, with what has actually been established about it. Select one for details; follow one published service to see its own path.')),
       blocked >= 0 ? h('div', { class: 'callout err', role: 'status' }, h('p', null, h('strong', null, `${titleOf(order[blocked])} needs attention. `), 'Requests stop here; the steps after it are greyed out until it works.')) : null,
       h('div', { class: 'xp-toolbar', 'data-xp-ready': view.stale ? null : 'true' }, h('label', { for: 'xp-follow' }, 'Follow a request to'), follow,
         flow ? h('button', { type: 'button', class: 'btn small', 'aria-label': `Check health of ${flow.displayName}`, onclick: (e) => withBusy(e.currentTarget, async () => { view.health[flow.name] = await api('POST', '/api/services/health', { name: flow.name }); render(); }) }, icon('pulse'), view.health[flow.name] ? 'Check again' : 'Check health') : null,

@@ -160,6 +160,9 @@
   // Content shown only from a detail level up (hidden by CSS, so switching levels needs no re-render).
   function gate(minLevel, ...children) { return h('div', { 'data-min-level': minLevel }, children); }
   function gateSpan(minLevel, ...children) { return h('span', { 'data-min-level': minLevel }, children); }
+  // Guidance for the lower levels: shown up to maxLevel, hidden above it (Milestone 7: levels reveal progressively
+  // rather than repeating explanations to people who chose Advanced or Expert).
+  function guide(maxLevel, ...children) { return h('div', { 'data-max-level': maxLevel }, children); }
   function beginnerOnly(...children) { return h('div', { 'data-only-level': 'beginner' }, children); }
 
   // --- Contextual help (learning catalog) ------------------------------------------------------------------------------------
@@ -366,7 +369,7 @@
   }
 
   window.TPMUI = {
-    $, $$, arr, h, append, clear, fill, icon, chip, plainChip, checkItem, toast, session, api, newPage, withBusy, download, store, storeJson,
+    $, $$, arr, h, append, clear, fill, icon, chip, plainChip, checkItem, toast, session, api, newPage, withBusy, download, store, storeJson, guide,
     getLevel, setLevel, onLevelChange, atLeast, getTheme, setTheme, gate, gateSpan, beginnerOnly,
     catalog, loadCatalog, topicLinks, help, field, output, diffBlock, kv, technical,
     setReviewScope, reviewPanel, isReviewed, topology, openDialog, wireDialogs, confirmDialog,
