@@ -26,25 +26,63 @@
     let data;
     try { data = await api('GET', '/api/applications'); } catch (e) { fill(main, head('Applications', ''), h('div', { class: 'callout err' }, h('p', null, e.message))); return; }
     const reload = () => P.applications(main, ctx, sub);
-    // Running state, start / stop, logs and the expected state of every application (webui\health.js). It moved here
-    // from the Overview, which only counts applications and links to the one that needs attention (#applications/<id>).
+    // One list (webui\health.js): runtime state and lifecycle from GET /api/health, joined here with the ownership
+    // registry (GET /api/applications) for ownership, drift, repair and integration actions.
+    const regs = arr(data.applications);
+    const matched = new Set();
+    const registryFor = (a) => {
+      const r = a.id.startsWith('registry:') ? regs.find((x) => `registry:${x.instanceId}` === a.id)
+        : a.id.startsWith('dtc:') ? regs.find((x) => x.mode === 'managed' && x.project && `dtc:${x.project}` === a.id) : null;
+      if (r) matched.add(r.instanceId);
+      return r || null;
+    };
     const runtime = h('div', { class: 'health-host', id: 'applications-runtime' });
+    const others = h('div', { id: 'apps-other-registered' });
     fill(main,
-      head('Applications', 'Everything DTC installed, integrates or watches, and what else runs on this Docker engine. Nothing changes until you review and approve it.',
+      head('Applications', 'Everything DTC installed, integrates, observes or routes to, and what else runs on this Docker engine. Nothing changes until you review and approve it.',
+        h('a', { class: 'btn primary', href: '#add', 'data-entry': 'add' }, icon('plus'), 'Add application'),
         h('button', { type: 'button', class: 'btn', onclick: (e) => withBusy(e.currentTarget, reload) }, icon('refresh'), 'Refresh')),
-      runtime,
-      addSection(data),
-      h('section', { class: 'card', 'aria-labelledby': 'apps-known' }, h('h2', { id: 'apps-known' }, 'Your applications'),
-        h('div', { class: 'chips' }, Object.entries(data.modes || {}).map(([k, v]) => h('span', { title: v.summary }, modeChip(k)))),
-        U.gateSpan('intermediate', h('ul', { class: 'small muted' }, Object.entries(data.modes || {}).map(([k, v]) => h('li', null, h('strong', null, `${(MODE[k] || [k])[0]}: `), v.summary)))),
-        arr(data.applications).length ? h('div', { class: 'disc-list', id: 'apps-list' }, arr(data.applications).map((a) => appCard(a, reload))) : h('p', { class: 'empty' }, 'No applications yet.')),
-      h('section', { class: 'card', 'aria-labelledby': 'apps-found' }, h('h2', { id: 'apps-found' }, 'Found on this Docker engine'),
-        h('p', { class: 'muted' }, 'Installed with Arcane, Portainer, docker compose or docker run. Integrate one to give it a route, sign-in or publication owned by DTC (its containers stay with their tool), or observe it.'),
-        arr(data.unmanaged).length ? h('div', { class: 'disc-list', id: 'apps-unmanaged' }, arr(data.unmanaged).map((u) => unmanagedCard(u, data.proxyNetwork, reload))) : h('p', { class: 'empty' }, 'Nothing else runs on this engine.')),
+      h('div', { class: 'chips ownership-legend', 'aria-label': 'Ownership classes' }, Object.entries(data.modes || {}).map(([k, v]) => h('span', { title: v.summary }, modeChip(k))),
+        U.gateSpan('intermediate', h('span', { class: 'small muted' }, ' Ownership decides what DTC may change: hover a class for its meaning.'))),
+      runtime, others,
+      unmanagedSection(data, reload),
       managersSection(reload),
       gate('expert', technical([JSON.stringify(data, null, 2)], 'Applications registry view (contract version ' + data.contractVersion + ')')));
-    if (P.healthApps) await P.healthApps(runtime, ctx, sub || '');
+    if (P.healthApps) await P.healthApps(runtime, ctx, sub || '', { registryFor, registryActions: (reg, out) => registryActions(reg, out, reload) });
+    // Registered applications the runtime list does not show (for example a missing container): kept reachable.
+    const rest = regs.filter((x) => !matched.has(x.instanceId));
+    if (rest.length && others.isConnected) fill(others, h('section', { class: 'card', 'aria-labelledby': 'apps-known' }, h('h2', { id: 'apps-known' }, 'Other registered applications'),
+      h('p', { class: 'small muted' }, 'Recorded by DTC but not found among the running or stopped containers.'), h('div', { class: 'disc-list', id: 'apps-list' }, rest.map((a) => appCard(a, reload)))));
   };
+
+  // The actions an application's ownership permits (shared by the list rows and the fallback cards).
+  function registryActions(a, out, reload) {
+    const actions = [h('button', { type: 'button', class: 'btn small', 'data-action': 'drift', onclick: (e) => withBusy(e.currentTarget, () => showDrift(a, out, reload)) }, icon('refresh'), 'Check drift')];
+    if (a.mode === 'integrated') actions.push(h('button', { type: 'button', class: 'btn small', 'data-action': 'remove', onclick: (e) => withBusy(e.currentTarget, () => showRemove(a, out, reload)) }, 'Remove integration…'));
+    if (a.mode === 'observed') actions.push(h('button', { type: 'button', class: 'btn small', 'data-action': 'forget', onclick: (e) => withBusy(e.currentTarget, async () => { await api('POST', '/api/applications/forget', { instanceId: a.instanceId }); toast('No longer observed.'); reload(); }) }, 'Stop observing'));
+    if (a.initialization && a.initialization.container && window.TPMOnboarding) actions.push(h('button', { type: 'button', class: 'btn small', 'data-action': 'init', onclick: () => window.TPMOnboarding.initPanel(out, a.initialization.container, null) }, 'First-run setup'));
+    return actions;
+  }
+
+  // Running containers DTC does not know yet: one compact table; Integrate opens the Add application review.
+  function unmanagedSection(data, reload) {
+    const list = arr(data.unmanaged);
+    const out = h('div', { class: 'app-detail', 'aria-live': 'polite' });
+    return h('section', { class: 'card', 'aria-labelledby': 'apps-found' }, h('h2', { id: 'apps-found' }, `Not yet known to DTC${list.length ? ` (${list.length})` : ''}`),
+      h('p', { class: 'muted small' }, 'Installed with Arcane, Portainer, docker compose or docker run. Integrate one to give it a route, sign-in or publication owned by DTC (its containers stay with their tool), or observe it to list and monitor it.'),
+      list.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'table small', id: 'apps-unmanaged' },
+        h('thead', null, h('tr', null, ['Application', 'Containers', 'Created with', 'Routes', ''].map((t) => h('th', { scope: 'col' }, t)))),
+        h('tbody', null, list.map((u) => h('tr', { 'data-unmanaged': u.name },
+          h('td', null, h('strong', null, u.name), h('div', { class: 'sub' }, `suggested: ${(MODE[u.suggestedMode] || [u.suggestedMode])[0]}`)),
+          h('td', { class: 'mono' }, arr(u.containers).map((c) => `${c.name}${c.privateService ? ' (private)' : ''} · ${c.state}`).join(', ')),
+          h('td', null, authorityText(u.authority)),
+          h('td', { class: 'mono' }, arr(u.routes).map((r) => arr(r.hostnames).join(', ') || r.name).join('; ') || '—'),
+          h('td', null, h('div', { class: 'actions' },
+            u.frontend ? h('button', { type: 'button', class: 'btn small primary', 'data-action': 'integrate', onclick: () => { U.store('tpm.add.container', u.frontend.container); location.hash = '#add/discover'; } }, 'Integrate…') : null,
+            h('button', { type: 'button', class: 'btn small', 'data-action': 'observe', onclick: (e) => withBusy(e.currentTarget, async () => {
+              await api('POST', '/api/applications/observe', { container: u.frontend ? u.frontend.container : u.containers[0].name, name: u.name }); toast(`${u.name} is observed.`); reload(); }) }, 'Observe')))))))) : h('p', { class: 'empty' }, 'Nothing else runs on this Docker engine.'),
+      out);
+  }
 
   // Optional, read-only Portainer / Arcane connectors: more precise ownership and drift; never required.
   function managersSection(reload) {
@@ -82,14 +120,6 @@
     fill(host, rows.length ? rows : h('p', { class: 'muted' }, 'No connector. Ownership comes from Docker labels and Compose folders.'), form);
   }
 
-  function addSection(data) {
-    return h('section', { class: 'card', 'aria-labelledby': 'apps-add' }, h('h2', { id: 'apps-add' }, 'Add application'),
-      h('p', { class: 'muted' }, 'Every source ends in the same review: services, storage, networks, ports, risks, the route, sign-in and publication.'),
-      h('p', null, h('a', { class: 'btn primary', href: '#add', 'data-entry': 'add' }, icon('plus'), 'Add application'), ' ', h('span', { class: 'small muted' }, 'Discover a running container, install a new application or connect a service outside Docker.')),
-      h('div', { class: 'entry-cards', role: 'list' }, arr(data.entryPoints).map((e) => h('a', { class: 'entry-card', role: 'listitem', href: e.href, 'data-entry': e.id },
-        h('span', { class: 'xp-icon' }, icon(e.id === 'catalog' ? 'download' : e.id === 'discover' ? 'box' : 'plus')), h('span', null, h('strong', null, e.label))))));
-  }
-
   function routeLine(r) {
     return h('li', null, h('span', { class: 'mono' }, arr(r.hostnames).join(', ') || r.name), ' ',
       plainChip(r.owner === 'this-instance' ? 'route owned by this integration' : r.owner === 'other' ? 'route owned elsewhere' : 'route', r.owner === 'this-instance' ? 'info' : 'neutral'),
@@ -98,11 +128,8 @@
 
   function appCard(a, reload) {
     const out = h('div', { class: 'app-detail', 'aria-live': 'polite' });
-    const actions = [h('button', { type: 'button', class: 'btn', 'data-action': 'drift', onclick: (e) => withBusy(e.currentTarget, () => showDrift(a, out, reload)) }, icon('refresh'), 'Check drift')];
-    if (a.mode === 'integrated') actions.push(h('button', { type: 'button', class: 'btn', 'data-action': 'remove', onclick: (e) => withBusy(e.currentTarget, () => showRemove(a, out, reload)) }, 'Remove integration…'));
-    if (a.mode === 'observed') actions.push(h('button', { type: 'button', class: 'btn', 'data-action': 'forget', onclick: (e) => withBusy(e.currentTarget, async () => { await api('POST', '/api/applications/forget', { instanceId: a.instanceId }); toast('No longer observed.'); reload(); }) }, 'Stop observing'));
-    if (a.mode === 'managed') actions.push(h('a', { class: 'btn', href: '#apps' }, 'Installed apps'));
-    if (a.initialization && a.initialization.container && window.TPMOnboarding) actions.push(h('button', { type: 'button', class: 'btn', 'data-action': 'init', onclick: () => window.TPMOnboarding.initPanel(out, a.initialization.container, null) }, 'First-run setup…'));
+    const actions = registryActions(a, out, reload);
+    if (a.mode === 'managed') actions.push(h('a', { class: 'btn small', href: a.project ? `#apps/${encodeURIComponent(a.project)}` : '#apps' }, 'Update, back up or remove'));
     return h('article', { class: 'card disc-card', 'aria-label': a.name, 'data-instance': a.instanceId },
       h('div', { class: 'card-head' }, h('h3', null, a.name), modeChip(a.mode), h('span', { class: 'grow' }), a.found === false ? plainChip('container missing', 'err') : null),
       h('p', { class: 'small' }, 'Managed by ', h('strong', null, authorityText(a.authority)), U.gateSpan('advanced', h('span', { class: 'muted' }, ` · ${arr(a.authority && a.authority.evidence).join('; ')}`))),
@@ -146,22 +173,6 @@
       h('ul', { class: 'checks' }, arr(p.keeps).map((k) => checkItem('ok', k))),
       h('label', { class: 'check' }, keep, h('span', null, 'Keep observing it afterwards')),
       h('div', { class: 'actions' }, reviewed('I understand what will be removed.', (v) => { go.disabled = !v; }), go));
-  }
-
-  function unmanagedCard(u, proxyNet, reload) {
-    const out = h('div', { class: 'app-detail', 'aria-live': 'polite' });
-    const front = u.frontend;
-    return h('article', { class: 'card disc-card', 'aria-label': u.name, 'data-unmanaged': u.name },
-      h('div', { class: 'card-head' }, h('h3', null, u.name), plainChip(`suggested: ${(MODE[u.suggestedMode] || [u.suggestedMode])[0]}`, 'neutral')),
-      h('p', { class: 'small' }, 'Managed by ', h('strong', null, authorityText(u.authority)), U.gateSpan('advanced', h('span', { class: 'muted' }, ` · ${arr(u.authority && u.authority.evidence).join('; ')}`))),
-      h('div', { class: 'chips' }, arr(u.containers).map((c) => plainChip(`${c.name}${c.privateService ? ' (private)' : ''} · ${c.state}`, c.state === 'running' ? 'neutral' : 'warn'))),
-      arr(u.routes).length ? h('ul', { class: 'port-list' }, arr(u.routes).map(routeLine)) : null,
-      h('div', { class: 'actions' },
-        // One integration workflow: the Add application review (subdomain, sign-in, publication, reuse of an existing route).
-        front ? h('button', { type: 'button', class: 'btn primary', 'data-action': 'integrate', onclick: () => { U.store('tpm.add.container', front.container); location.hash = '#add/discover'; } }, 'Integrate…') : null,
-        h('button', { type: 'button', class: 'btn', 'data-action': 'observe', onclick: (e) => withBusy(e.currentTarget, async () => {
-          await api('POST', '/api/applications/observe', { container: front ? front.container : u.containers[0].name, name: u.name }); toast(`${u.name} is observed.`); reload(); }) }, 'Observe')),
-      out);
   }
 
   function integrateForm(u, out, proxyNet, reload) {

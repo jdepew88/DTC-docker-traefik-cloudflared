@@ -3586,13 +3586,20 @@ function ConvertTo-HealthContainerView($Fact, $Events) {
     health = $(if ([bool]$Fact.hasHealthcheck) { $(if ([string]$Fact.health) { [string]$Fact.health } else { 'not run yet' }) } else { 'none' })
     restartPolicy = [string]$Fact.restartPolicy; restartCount = [int]$Fact.restartCount
     startedAt = $(if ([string]$Fact.startedAt -like '0001-*') { '' } else { [string]$Fact.startedAt }); finishedAt = $(if ([string]$Fact.finishedAt -like '0001-*') { '' } else { [string]$Fact.finishedAt })
-    networks = @(@($Fact.networks) | ForEach-Object { [string]$_.name }); lastEvent = $(if ($ev.lastRequest) { [string]$ev.lastRequest.action } elseif ($ev.lastDie) { 'die' } else { '' }) }
+    networks = @(@($Fact.networks) | ForEach-Object { [string]$_.name }); lastEvent = $(if ($ev.lastRequest) { [string]$ev.lastRequest.action } elseif ($ev.lastDie) { 'die' } else { '' })
+    # Container ports as Docker reports them: a port is published on the host only when hostPort is set (and then only
+    # on hostIp, when that is not empty or 0.0.0.0). Docker reports ports only while the container runs.
+    ports = @(@(Get-ImProp $Fact 'ports' @()) | Where-Object { $_ } | ForEach-Object {
+        $cp = ([string]$_.container).Split('/')
+        [ordered]@{ port = $cp[0]; protocol = $(if ($cp.Count -gt 1) { $cp[1] } else { 'tcp' }); hostIp = [string]$_.hostIp; hostPort = [string]$_.hostPort } }) }
 }
 
 function ConvertTo-HealthRouteView($Service) {
   $auth = ''; if ($Service.PSObject.Properties['auth'] -and $Service.auth) { $auth = [string]$Service.auth.provider }
   $publish = [bool]$Service.cloudflare.publish
   return [ordered]@{ name = [string]$Service.name; enabled = [bool]$Service.enabled; hostnames = @($Service.hostnames); publish = $publish; access = [bool]$Service.cloudflare.access; auth = $auth
+    target = [ordered]@{ type = [string]$Service.target.type; host = [string]$Service.target.host; port = $Service.target.port; protocol = [string]$Service.target.protocol }
+    middlewares = @(@($(if ($Service.PSObject.Properties['middlewares']) { $Service.middlewares } else { @() })) | Where-Object { $_ })
     publicUrl = $(if ($publish -and @($Service.hostnames).Count) { "https://$(@($Service.hostnames)[0])$([string]$Service.pathPrefix)/" } else { '' })
     localUrl = $(if (@($Service.hostnames).Count) { "http://$(@($Service.hostnames)[0])$([string]$Service.pathPrefix)/" } else { '' }) }
 }
@@ -5682,7 +5689,7 @@ function Get-ApplicationsData {
     [ordered]@{ id = 'link'; label = 'Paste a Docker Hub or GitHub link'; href = '#provision' }
     [ordered]@{ id = 'compose'; label = 'Import Compose'; href = '#provision?source=compose' }
     [ordered]@{ id = 'unraid'; label = 'Import an Unraid template'; href = '#provision?source=unraid' }
-    [ordered]@{ id = 'discover'; label = 'Discover existing Docker applications'; href = '#applications' })
+    [ordered]@{ id = 'discover'; label = 'Discover existing Docker applications'; href = '#add/discover' })
   return $inv
 }
 

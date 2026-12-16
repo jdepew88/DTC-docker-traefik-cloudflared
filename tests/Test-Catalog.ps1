@@ -321,7 +321,7 @@ else {
     Test-Condition 'api: the catalog lists valid apps and reports invalid manifests separately' ($c.Status -eq 200 -and @($c.Data.apps | ForEach-Object { $_.id }) -contains $notesId -and @($c.Data.invalid).Count -eq 1 -and $c.Data.invalid[0].file -eq 'broken.json') $c.Body.Substring(0, [Math]::Min(300, $c.Body.Length))
     $folder1 = Join-Path $appsRoot 'notes'
     $plan = Invoke-WebUi $ui POST '/api/catalog/plan' @{ appId = $notesId; project = $p1; folder = $folder1 }
-    Test-Condition 'plan: compose.yaml, masked .env, checks; nothing written yet' ($plan.Status -eq 200 -and $plan.Data.canApply -and $plan.Data.compose -match "name: $p1" -and $plan.Data.envPreview -match 'NOTE_TOKEN=<secret, stored only in .env>' -and -not (Test-Path -LiteralPath $folder1)) ($plan.Body.Substring(0, [Math]::Min(600, $plan.Body.Length)))
+    Test-Condition 'plan: compose.yaml, masked .env, checks; nothing written yet' ($plan.Status -eq 200 -and $plan.Data.canApply -and $plan.Data.compose -match "name: $p1" -and $plan.Data.envPreview -match 'NOTE_TOKEN=<secret, stored only in .env>' -and -not (Test-Path -LiteralPath $folder1)) (((@($plan.Data.checks) | Where-Object { $_.state -eq 'failed' } | ForEach-Object { "$($_.label): $($_.message)" }) -join '; ') + ' | ' + $plan.Body.Substring(0, [Math]::Min(300, $plan.Body.Length)))
     Test-Condition 'plan: docker compose config ran and passed' (@($plan.Data.checks | Where-Object { $_.label -eq 'docker compose config' -and $_.state -eq 'ok' }).Count -eq 1) ''
     $pUnc = Invoke-WebUi $ui POST '/api/catalog/plan' @{ appId = $notesId; project = "$stack-x"; folder = '\\server\share\x' }
     $pTaken = Invoke-WebUi $ui POST '/api/catalog/plan' @{ appId = $notesId; project = $stack; folder = (Join-Path $appsRoot 'y') }

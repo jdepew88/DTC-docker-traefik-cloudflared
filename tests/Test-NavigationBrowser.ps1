@@ -104,8 +104,10 @@ JSON.stringify({
 
   # --- Deep links with a sub-route keep their hub --------------------------------------------------------------
   $deep = @(
-    @('#install/echo', '#applications', '#catalog'),
-    @('#apps/whoami', '#applications', '#apps'),
+    @('#install/echo', '#applications', '#add'),
+    @('#apps/whoami', '#applications', '#applications'),
+    @('#catalog', '#applications', '#add'),
+    @('#provision', '#applications', '#add'),
     @('#explorer', '#overview', ''),
     @('#explorer/traefik', '#overview', ''),
     @('#discover', '#applications', '#add'),
@@ -136,19 +138,19 @@ JSON.stringify({
   # --- Hub tabs: plain links, browser history ------------------------------------------------------------------
   Open-Route '#applications'
   Shot 'nav-applications-1920'
-  Test-Condition 'hub tabs: Applications shows All applications, Installed, Add application, Catalog, Import from a link or file' ((Js "Array.from(document.querySelectorAll('#main .hub-tabs a')).map((a) => a.textContent.trim()).join('|')") -eq 'All applications|Installed|Add application|Catalog|Import from a link or file') (Js "Array.from(document.querySelectorAll('#main .hub-tabs a')).map((a) => a.textContent.trim()).join('|')")
+  Test-Condition 'hub tabs: Applications shows All applications and Add application (installed apps, catalog and imports are inside them)' ((Js "Array.from(document.querySelectorAll('#main .hub-tabs a')).map((a) => a.textContent.trim()).join('|')") -eq 'All applications|Add application') (Js "Array.from(document.querySelectorAll('#main .hub-tabs a')).map((a) => a.textContent.trim()).join('|')")
   Test-Condition 'hub tabs: the tab bar is a labelled navigation landmark' ((Js "(document.querySelector('#main .hub-tabs') || {}).tagName + '|' + (document.querySelector('#main .hub-tabs') || { getAttribute: () => '' }).getAttribute('aria-label')") -eq 'NAV|Applications sections') ''
-  $null = Js "document.querySelector('#main .hub-tabs a[href=""#catalog""]').click()"
-  $null = Wait-PageCondition $cdp "document.querySelector('#main').dataset.page === 'catalog'" 20
+  $null = Js "document.querySelector('#main .hub-tabs a[href=""#add""]').click()"
+  $null = Wait-PageCondition $cdp "document.querySelector('#main').dataset.page === 'add'" 20
   $s = Get-NavState
-  Test-Condition 'hub tabs: clicking Catalog opens #catalog, keeps Applications highlighted and marks the Catalog tab' ($s.hash -eq '#catalog' -and (@($s.rail) -join ',') -eq '#applications' -and (@($s.tab) -join ',') -eq '#catalog') ($s | ConvertTo-Json -Compress)
+  Test-Condition 'hub tabs: clicking Add application opens #add, keeps Applications highlighted and marks its tab' ($s.hash -eq '#add' -and (@($s.rail) -join ',') -eq '#applications' -and (@($s.tab) -join ',') -eq '#add') ($s | ConvertTo-Json -Compress)
   $null = Js "history.back()"
   $null = Wait-PageCondition $cdp "document.querySelector('#main').dataset.page === 'applications'" 20
   $s = Get-NavState
   Test-Condition 'history: Back returns from a tab to the hub page' ($s.hash -eq '#applications' -and (@($s.tab) -join ',') -eq '#applications') ($s | ConvertTo-Json -Compress)
   $null = Js "history.forward()"
-  $null = Wait-PageCondition $cdp "document.querySelector('#main').dataset.page === 'catalog'" 20
-  Test-Condition 'history: Forward goes to the tab again' ((Get-NavState).hash -eq '#catalog') ''
+  $null = Wait-PageCondition $cdp "document.querySelector('#main').dataset.page === 'add'" 20
+  Test-Condition 'history: Forward goes to the tab again' ((Get-NavState).hash -eq '#add') ''
 
   # --- Keyboard: the tabs come right after the sidebar and before the page content ------------------------------
   Open-Route '#applications'
@@ -158,7 +160,7 @@ JSON.stringify({
     .filter((e) => e.offsetParent !== null || e.getClientRects().length);
   const tabs = f.filter((e) => e.closest('.hub-tabs'));
   const firstPage = f.find((e) => e.closest('#main .page'));
-  return tabs.length === 5 && (!firstPage || f.indexOf(tabs[4]) < f.indexOf(firstPage)) && tabs.every((t) => t.tabIndex === 0);
+  return tabs.length === 2 && (!firstPage || f.indexOf(tabs[1]) < f.indexOf(firstPage)) && tabs.every((t) => t.tabIndex === 0);
 })()
 "@
   Test-Condition 'keyboard: the Applications tabs are focusable and come before the page content' ($order -eq $true) ''
@@ -166,7 +168,7 @@ JSON.stringify({
   # --- Single highlighted entry; level switch keeps the hub ------------------------------------------------------
   Open-Route '#catalog?level=expert'
   $s = Get-NavState
-  Test-Condition 'levels: switching the detail level on a tab page keeps the hub and tab' ((@($s.rail) -join ',') -eq '#applications' -and (@($s.tab) -join ',') -eq '#catalog') ($s | ConvertTo-Json -Compress)
+  Test-Condition 'levels: switching the detail level on a tab page keeps the hub and tab' ((@($s.rail) -join ',') -eq '#applications' -and (@($s.tab) -join ',') -eq '#add') ($s | ConvertTo-Json -Compress)
 
   # --- 390 px ---------------------------------------------------------------------------------------------------
   Set-Viewport $cdp 390 844 -Mobile
