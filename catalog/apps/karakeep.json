@@ -1,0 +1,162 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "karakeep",
+  "name": "Karakeep",
+  "category": "productivity",
+  "section": "storage",
+  "description": "Bookmark-everything app: links, notes and images with full-text search and optional AI tagging (formerly Hoarder).",
+  "maintainer": "Mohamed Bassem and contributors",
+  "license": "AGPL-3.0",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/karakeep-app/karakeep"
+  },
+  "docs": [
+    {
+      "title": "Karakeep documentation",
+      "url": "https://docs.karakeep.app/"
+    },
+    {
+      "title": "Docker installation",
+      "url": "https://docs.karakeep.app/Installation/docker"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "untested",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "website": "https://karakeep.app",
+  "installable": true,
+  "aliases": [
+    "hoarder"
+  ],
+  "services": {
+    "web": {
+      "image": "ghcr.io/karakeep-app/karakeep:0.35.0@sha256:6f7d32ef296ddf1fc7c67ff56b8a201b7006a6a47b92b202afee1338841b353d",
+      "role": "app",
+      "ports": [
+        {
+          "container": 3000,
+          "protocol": "http",
+          "primary": true
+        }
+      ],
+      "environment": {
+        "NEXTAUTH_SECRET": "{{input:authSecret}}",
+        "NEXTAUTH_URL": "{{appUrl}}",
+        "MEILI_ADDR": "http://{{service:meilisearch}}:7700",
+        "MEILI_MASTER_KEY": "{{input:meiliKey}}",
+        "DATA_DIR": "/data",
+        "DISABLE_SIGNUPS": "{{input:disableSignups}}"
+      },
+      "volumes": [
+        {
+          "name": "data",
+          "target": "/data",
+          "kind": "volume",
+          "description": "Database, assets and crawled pages."
+        }
+      ],
+      "dependsOn": [
+        {
+          "service": "meilisearch",
+          "condition": "service_started"
+        }
+      ]
+    },
+    "meilisearch": {
+      "image": "getmeili/meilisearch:v1.58@sha256:cee0d2e31191594ff8e1651eb144aabd95b389a0bc3532327ecfb9ed91dffe7e",
+      "role": "support",
+      "label": "Meilisearch (search index)",
+      "environment": {
+        "MEILI_MASTER_KEY": "{{input:meiliKey}}",
+        "MEILI_NO_ANALYTICS": "true"
+      },
+      "volumes": [
+        {
+          "name": "meili",
+          "target": "/meili_data",
+          "kind": "volume",
+          "description": "Search index (can be rebuilt)."
+        }
+      ],
+      "resources": {
+        "memoryMB": 200,
+        "diskMB": 300
+      }
+    }
+  },
+  "inputs": [
+    {
+      "id": "authSecret",
+      "type": "generated",
+      "bytes": 32,
+      "label": "Session secret"
+    },
+    {
+      "id": "meiliKey",
+      "type": "generated",
+      "bytes": 24,
+      "label": "Meilisearch key"
+    },
+    {
+      "id": "disableSignups",
+      "type": "boolean",
+      "label": "Disable new sign-ups",
+      "default": "false",
+      "help": "Leave off to create your account, then turn it on (DISABLE_SIGNUPS=true in .env) and restart."
+    }
+  ],
+  "privileges": [],
+  "dependencies": [],
+  "security": [
+    "The first account created becomes the administrator; disable sign-ups afterwards."
+  ],
+  "authentication": {
+    "forwardAuth": "caution",
+    "native": [
+      "local",
+      "oidc"
+    ],
+    "notes": [
+      "Browser extensions and mobile apps sign in with API keys directly."
+    ]
+  },
+  "limitations": [
+    "The headless Chrome crawler (alpine-chrome from gcr.io) is not included: links are saved with their metadata, but full-page archives and screenshots need it added (see the documentation).",
+    "AI tagging needs an OpenAI-compatible API key or a local Ollama, configured in .env."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Settings live in the volumes; an update changes only the pinned image."
+  },
+  "web": {
+    "service": "web",
+    "path": "/",
+    "localPort": 3040
+  },
+  "exposure": {
+    "default": "access"
+  },
+  "resources": {
+    "memoryMB": 600,
+    "diskMB": 1695
+  },
+  "download": {
+    "compressedMB": 598,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "not-run",
+    "live": "not-run",
+    "date": "2026-11-28",
+    "notes": "New recipe: not yet installed on a test deployment."
+  }
+}

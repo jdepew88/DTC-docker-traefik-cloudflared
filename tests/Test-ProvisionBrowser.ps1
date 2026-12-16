@@ -155,7 +155,7 @@ try {
   $null = Wait "document.readyState === 'complete' && !!window.TPMApp" 30
   Open-Page $cdp "$base/?r=$id#provision?level=advanced"
   $ok = Wait "!!document.querySelector('#prov-url') && !!document.querySelector('.wizard-steps li[data-step=container]')" 30
-  Test-Condition 'page: New app is in the navigation and opens on step 1 (Container) with the link field' ($ok -and (Js "!!document.querySelector('#rail a[href=""#provision""]')") -and (Step 'container').cls -match 'current' -and (Step 'proxy').cls -match 'locked') ''
+  Test-Condition 'page: importing a link or file is part of Applications > Add application and opens on step 1 (Container) with the link field' ($ok -and (Js "!!document.querySelector('.hub-tabs a[href=""#add""][aria-current=page]') && !!document.querySelector('#rail a[href=""#applications""][aria-current=page]')") -and (Step 'container').cls -match 'current' -and (Step 'proxy').cls -match 'locked') ''
   Shot 'provision-1-empty'
 
   $null = Js "document.querySelector('#prov-url').value = 'http://127.0.0.1/x'; true"; $null = Click '#prov-import'

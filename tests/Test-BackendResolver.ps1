@@ -231,6 +231,42 @@ try {
   Test-Condition 'plan: a second router claiming the same hostname is an error, and is not rendered' ($plan2.HasErrors -and @($plan2.Issues | Where-Object { $_.Level -eq 'Error' -and $_.Message -match 'already routed' }).Count -ge 1 -and -not @($plan2.Changes | Where-Object { $_.File -eq 'svc-files2.yml' }).Count) (($plan2.Issues | ForEach-Object { $_.Message }) -join ' | ')
 } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 
+# --- Connection methods (Services page): facts only, nothing invented -------------------------------------------------------
+function New-CmSvc([string]$Type, [string]$TargetHost, [int]$Port, [string]$Proto = 'http', [bool]$Publish = $true, [bool]$Access = $false, [bool]$Enabled = $true, [string[]]$Hosts = @('app.example.com')) {
+  return [ordered]@{ name = 'app'; enabled = $Enabled; hostnames = $Hosts; pathPrefix = ''; target = [ordered]@{ type = $Type; host = $TargetHost; port = $Port; protocol = $Proto }; cloudflare = [ordered]@{ publish = $Publish; access = $Access } }
+}
+$cmInv = @(
+  (New-Container 'apache-guacamole-guacamole' 'guacamole/guacamole:1.6.0' @(, @('proxynet', '172.25.0.5', 'guacamole')) @(8080))
+  (New-Container 'immich-server' 'ghcr.io/immich-app/immich-server:v2' @(, @('proxynet', '172.25.0.6')) @(2283) @(, @(2283, '0.0.0.0', 2283)))
+  (New-Container 'paperless' 'paperless-ngx:2' @(, @('proxynet', '172.25.0.7')) @(8000) @(, @(8000, '127.0.0.1', 8010)) 'exited')
+  (New-Container 'guac-db' 'postgres:16' @(, @('guac_default', '172.26.0.2')) @(5432) @(, @(5432, '0.0.0.0', 5432))))
+$kinds = { param($r) (@($r.methods) | ForEach-Object { $_.kind }) -join ',' }
+$g = Get-ServiceConnectionMethods -Service (New-CmSvc 'docker' 'apache-guacamole-guacamole' 8080 -Hosts @('remote.example.com')) -Containers $cmInv
+Test-Condition 'connections: Guacamole without a published port: public hostname + Docker backend, no direct method, the reason is given' ((& $kinds $g) -eq 'public,docker' -and $g.methods[0].url -eq 'https://remote.example.com' -and $g.methods[0].browsable -and $g.methods[1].url -eq 'http://apache-guacamole-guacamole:8080' -and -not $g.methods[1].browsable -and $g.noDirectReason -match 'Traefik only' -and $g.containerState -eq 'running') (Show $g)
+$ga = Get-ServiceConnectionMethods -Service (New-CmSvc 'docker' 'guacamole' 8080) -Containers $cmInv
+Test-Condition 'connections: a network alias finds the container and lists its networks' ($ga.methods[-1].networks -contains 'proxynet' -and $ga.containerState -eq 'running') (Show $ga)
+$im = Get-ServiceConnectionMethods -Service (New-CmSvc 'docker' 'immich-server' 2283 -Access $true) -Containers $cmInv
+$d = @($im.methods | Where-Object { $_.kind -eq 'direct' })[0]
+Test-Condition 'connections: a port published on all interfaces is a direct method on localhost (no LAN IP guessed); Access noted on the public one' ($d -and $d.url -eq 'http://localhost:2283' -and $d.label -match 'local network' -and $d.note -notmatch '\d+\.\d+\.\d+\.\d+' -and $im.methods[0].note -match 'Access') (Show $im)
+$pp = Get-ServiceConnectionMethods -Service (New-CmSvc 'docker' 'paperless' 8000) -Containers $cmInv
+$d2 = @($pp.methods | Where-Object { $_.kind -eq 'direct' })[0]
+Test-Condition 'connections: a loopback-only binding is "This PC only" on its host port; a stopped container reports its state' ($d2.url -eq 'http://localhost:8010' -and $d2.label -eq 'This PC only' -and $pp.containerState -eq 'exited') (Show $pp)
+$db = Get-ServiceConnectionMethods -Service (New-CmSvc 'docker' 'guac-db' 5432 -Publish $false) -Containers $cmInv
+Test-Condition 'connections: a database never gets a direct access method, even with a published port' (-not @($db.methods | Where-Object { $_.kind -eq 'direct' }).Count) (Show $db)
+$lo = Get-ServiceConnectionMethods -Service (New-CmSvc 'host' 'host.docker.internal' 8096 -Publish $false) -Containers $cmInv
+Test-Condition 'connections: a Windows app (local only): no public method, localhost direct, Traefik backend via host.docker.internal' ((& $kinds $lo) -eq 'direct,docker' -and $lo.methods[0].url -eq 'http://localhost:8096' -and $lo.methods[1].url -eq 'http://host.docker.internal:8096') (Show $lo)
+$lan = Get-ServiceConnectionMethods -Service (New-CmSvc 'lan' '192.168.1.20' 5001 'https') -Containers $cmInv
+Test-Condition 'connections: a LAN device keeps its configured address and protocol' (@($lan.methods | Where-Object { $_.kind -eq 'direct' })[0].url -eq 'https://192.168.1.20:5001') (Show $lan)
+$off = Get-ServiceConnectionMethods -Service (New-CmSvc 'docker' 'apache-guacamole-guacamole' 8080 -Enabled $false) -Containers $cmInv
+Test-Condition 'connections: with routing off the public address is listed but not offered as a link' (-not $off.methods[0].browsable -and $off.methods[0].note -match 'turned off') (Show $off)
+$nod = Get-ServiceConnectionMethods -Service (New-CmSvc 'docker' 'apache-guacamole-guacamole' 8080) -Containers @() -InventoryAvailable $false
+Test-Condition 'connections: without Docker facts only configured addresses are shown, and the reason says so' ((& $kinds $nod) -eq 'public,docker' -and $nod.noDirectReason -match 'not answering') (Show $nod)
+$miss = Get-ServiceConnectionMethods -Service (New-CmSvc 'docker' 'gone-container' 80) -Containers $cmInv
+Test-Condition 'connections: a backend name that matches no container says so' ($miss.methods[-1].note -match 'No container') (Show $miss)
+$locSvc = New-CmSvc 'docker' 'apache-guacamole-guacamole' 8080; $locSvc['localHostnames'] = @('guacamole.home.arpa')
+$loc = Get-ServiceConnectionMethods -Service $locSvc -Containers $cmInv
+Test-Condition 'connections: a local reverse proxy hostname appears only when the service names one' ((& $kinds $g) -notmatch 'local-proxy' -and (& $kinds $loc) -match 'local-proxy' -and @($loc.methods | Where-Object { $_.kind -eq 'local-proxy' })[0].url -eq 'http://guacamole.home.arpa') (Show $loc)
+
 $failed = @($script:Results | Where-Object { $_.Status -eq 'FAIL' })
 Write-Host ''
 Write-Host ('{0} passed, {1} failed' -f @($script:Results | Where-Object { $_.Status -eq 'PASS' }).Count, $failed.Count)

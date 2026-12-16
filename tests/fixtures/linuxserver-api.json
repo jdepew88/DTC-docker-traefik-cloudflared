@@ -1,0 +1,776 @@
+{
+ "status": "OK",
+ "last_updated": "2026-11-17 09:52:05+00:00",
+ "data": {
+  "repositories": {
+   "linuxserver": [
+    {
+     "name": "homeassistant",
+     "initial_date": "2021-01-30",
+     "github_url": "https://github.com/linuxserver/docker-homeassistant",
+     "project_url": "https://www.home-assistant.io/",
+     "project_logo": "https://github.com/home-assistant/home-assistant.io/raw/next/source/images/favicon-192x192-full.png",
+     "description": "[Home Assistant Core] - Open source home automation that puts local control and privacy first. Powered by a worldwide community of tinkerers and DIY enthusiasts. Perfect to run on a Raspberry Pi or a local server",
+     "version": "2026.11.2-ls266",
+     "version_timestamp": "2026-11-16 23:13:53+00:00",
+     "category": "Home Automation",
+     "stable": true,
+     "deprecated": false,
+     "stars": 285,
+     "monthly_pulls": 1347226,
+     "tags": [
+      {
+       "tag": "latest",
+       "desc": "Stable releases"
+      }
+     ],
+     "architectures": [
+      {
+       "arch": "x86_64",
+       "tag": "amd64-latest"
+      },
+      {
+       "arch": "arm64",
+       "tag": "arm64v8-latest"
+      }
+     ],
+     "changelog": [
+      {
+       "date": "2026-07-02",
+       "desc": "Rebase to alpine 3.24."
+      }
+     ],
+     "config": {
+      "application_setup": "https://github.com/linuxserver/docker-homeassistant?tab=readme-ov-file#application-setup",
+      "networking": "host",
+      "volumes": [
+       {
+        "path": "/config",
+        "host_path": "/path/to/homeassistant/data",
+        "desc": "Home Assistant config storage path.",
+        "optional": false
+       }
+      ],
+      "ports": [
+       {
+        "external": "8123",
+        "internal": "8123",
+        "desc": "Application WebUI, only use this if you are not using host mode.",
+        "optional": true
+       }
+      ],
+      "devices": [
+       {
+        "path": "/path/to/device",
+        "host_path": "/path/to/device",
+        "desc": "For passing through USB, serial or gpio devices.",
+        "optional": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "jellyfin",
+     "initial_date": "2019-06-07",
+     "github_url": "https://github.com/linuxserver/docker-jellyfin",
+     "project_url": "https://github.com/jellyfin/jellyfin",
+     "project_logo": "https://raw.githubusercontent.com/linuxserver/docker-templates/master/linuxserver.io/img/jellyfin-logo.png",
+     "description": "jellyfin is a Free Software Media System that puts you in control of managing and streaming your media. It is an alternative to the proprietary Emby and Plex, to provide media from a dedicated server to end-user devices via multiple apps. Jellyfin is descended from Emby's 3.5.2 release and ported to the .NET Core framework to enable full cross-platform support. There are no strings attached, no premium licenses or features, and no hidden agendas: just a team who want to build something better and work together to achieve it.",
+     "version": "12.4ubu2604-ls59",
+     "version_timestamp": "2026-11-10 20:10:32+00:00",
+     "category": "Media Servers,Music,Audiobooks",
+     "stable": true,
+     "deprecated": false,
+     "stars": 910,
+     "monthly_pulls": 8120768,
+     "tags": [
+      {
+       "tag": "latest",
+       "desc": "Stable Jellyfin releases"
+      },
+      {
+       "tag": "nightly",
+       "desc": "Nightly Jellyfin releases"
+      }
+     ],
+     "architectures": [
+      {
+       "arch": "x86_64",
+       "tag": "amd64-latest"
+      },
+      {
+       "arch": "arm64",
+       "tag": "arm64v8-latest"
+      }
+     ],
+     "changelog": [
+      {
+       "date": "2026-07-14",
+       "desc": "Rebase to Ubuntu Resolute."
+      }
+     ],
+     "config": {
+      "application_setup": "https://github.com/linuxserver/docker-jellyfin?tab=readme-ov-file#application-setup",
+      "env_vars": [
+       {
+        "name": "PUID",
+        "value": "1000",
+        "desc": "User ID",
+        "optional": false
+       },
+       {
+        "name": "PGID",
+        "value": "1000",
+        "desc": "Group ID",
+        "optional": false
+       },
+       {
+        "name": "TZ",
+        "value": "Etc/UTC",
+        "desc": "Timezone",
+        "optional": false
+       },
+       {
+        "name": "JELLYFIN_PublishedServerUrl",
+        "value": "http://192.168.0.5",
+        "desc": "Set the autodiscovery response domain or IP address, include http(s)://.",
+        "optional": true
+       }
+      ],
+      "volumes": [
+       {
+        "path": "/config",
+        "host_path": "/path/to/jellyfin/library",
+        "desc": "Jellyfin data storage location. *This can grow very large, 50gb+ is likely for a large collection.*",
+        "optional": false
+       },
+       {
+        "path": "/data/tvshows",
+        "host_path": "/path/to/tvseries",
+        "desc": "Media goes here. Add as many as needed e.g. `/data/movies`, `/data/tv`, etc.",
+        "optional": false
+       },
+       {
+        "path": "/data/movies",
+        "host_path": "/path/to/movies",
+        "desc": "Media goes here. Add as many as needed e.g. `/data/movies`, `/data/tv`, etc.",
+        "optional": false
+       }
+      ],
+      "ports": [
+       {
+        "external": "8096",
+        "internal": "8096",
+        "desc": "Http webUI.",
+        "optional": false
+       },
+       {
+        "external": "8920",
+        "internal": "8920",
+        "desc": "Optional - Https webUI (you need to set up your own certificate).",
+        "optional": true
+       },
+       {
+        "external": "7359",
+        "internal": "7359/udp",
+        "desc": "Optional - Allows clients to discover Jellyfin on the local network.",
+        "optional": true
+       },
+       {
+        "external": "1900",
+        "internal": "1900/udp",
+        "desc": "Optional - Service discovery used by DNLA and clients.",
+        "optional": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "kasm",
+     "initial_date": "2022-07-02",
+     "github_url": "https://github.com/linuxserver/docker-kasm",
+     "project_url": "https://www.kasmweb.com/?utm_campaign=LinuxServer&utm_source=listing",
+     "project_logo": "https://kasm-ci.s3.amazonaws.com/kasm_wide.png",
+     "description": "kasm Workspaces is a docker container streaming platform for delivering browser-based access to desktops, applications, and web services. Kasm uses devops-enabled Containerized Desktop Infrastructure (CDI) to create on-demand, disposable, docker containers that are accessible via web browser. Example use-cases include Remote Browser Isolation (RBI), Data Loss Prevention (DLP), Desktop as a Service (DaaS), Secure Remote Access Services (RAS), and Open Source Intelligence (OSINT) collections.  The rendering of the graphical-based containers is powered by the open-source project [KasmVNC](https://www.kasmweb.com/kasmvnc.html?utm_campaign=LinuxServer&utm_source=kasmvnc).",
+     "version": "1.19.0-ls158",
+     "version_timestamp": "2026-11-15 16:28:36+00:00",
+     "category": "Remote Desktop,Business",
+     "stable": true,
+     "deprecated": false,
+     "stars": 496,
+     "monthly_pulls": 218094,
+     "tags": [
+      {
+       "tag": "latest",
+       "desc": "Stable releases"
+      }
+     ],
+     "architectures": [
+      {
+       "arch": "x86_64",
+       "tag": "amd64-latest"
+      },
+      {
+       "arch": "arm64",
+       "tag": "arm64v8-latest"
+      }
+     ],
+     "changelog": [
+      {
+       "date": "2026-11-15",
+       "desc": "Add `KASM_SETUP` toggle, default to disabling install wizard after first-run."
+      }
+     ],
+     "config": {
+      "application_setup": "https://github.com/linuxserver/docker-kasm?tab=readme-ov-file#application-setup",
+      "privileged": true,
+      "env_vars": [
+       {
+        "name": "KASM_PORT",
+        "value": "443",
+        "desc": "Specify the port you bind to the outside for Kasm Workspaces.",
+        "optional": false
+       },
+       {
+        "name": "KASM_SETUP",
+        "value": "false",
+        "desc": "Set to `true` to enable the Kasm setup page, *first-run setup is always enabled*.",
+        "optional": false
+       },
+       {
+        "name": "DOCKER_HUB_USERNAME",
+        "value": "USER",
+        "desc": "Optionally specify a DockerHub Username to pull private images.",
+        "optional": true
+       },
+       {
+        "name": "DOCKER_HUB_PASSWORD",
+        "value": "PASS",
+        "desc": "Optionally specify a DockerHub password to pull private images.",
+        "optional": true
+       },
+       {
+        "name": "DOCKER_MTU",
+        "value": "1500",
+        "desc": "Optionally specify the mtu options passed to dockerd.",
+        "optional": true
+       }
+      ],
+      "volumes": [
+       {
+        "path": "/opt",
+        "host_path": "/path/to/kasm/data",
+        "desc": "Docker and installation storage.",
+        "optional": false
+       },
+       {
+        "path": "/profiles",
+        "host_path": "/path/to/kasm/profiles",
+        "desc": "Optionally specify a path for persistent profile storage.",
+        "optional": true
+       },
+       {
+        "path": "/dev/input",
+        "host_path": "/dev/input",
+        "desc": "Optional for gamepad support.",
+        "optional": true
+       },
+       {
+        "path": "/run/udev/data",
+        "host_path": "/run/udev/data",
+        "desc": "Optional for gamepad support.",
+        "optional": true
+       }
+      ],
+      "ports": [
+       {
+        "external": "127.0.0.1:3000",
+        "internal": "3000",
+        "desc": "Kasm Installation wizard. (https)",
+        "optional": false
+       },
+       {
+        "external": "443",
+        "internal": "443",
+        "desc": "Kasm Workspaces interface. (https)",
+        "optional": false
+       }
+      ],
+      "custom": [
+       {
+        "name": "stop-timeout",
+        "name_compose": "stop_grace_period",
+        "value": "90s",
+        "desc": "Increase container shutdown delay to give Kasm services time to stop cleanly.",
+        "optional": true
+       }
+      ],
+      "security_opt": [
+       {
+        "run_var": "apparmor=runc",
+        "compose_var": "apparmor:runc",
+        "desc": "Some hosts require this on top of privileged for namespacing to work properly inside the DinD layer.",
+        "optional": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "overseerr",
+     "initial_date": "2021-04-05",
+     "github_url": "https://github.com/linuxserver/docker-overseerr",
+     "project_url": "https://overseerr.dev/",
+     "project_logo": "https://raw.githubusercontent.com/linuxserver/docker-templates/master/linuxserver.io/img/overseerr.png",
+     "description": "overseerr is a request management and media discovery tool built to work with your existing Plex ecosystem.",
+     "version": "v1.35.0-ls159",
+     "version_timestamp": "2026-02-16 16:27:39+00:00",
+     "category": "Media Requesters",
+     "stable": true,
+     "deprecated": true,
+     "stars": 148,
+     "monthly_pulls": 1193918,
+     "tags": [
+      {
+       "tag": "latest",
+       "desc": "Stable releases from GitHub"
+      },
+      {
+       "tag": "develop",
+       "desc": "Development releases from commits in upstream develop branch"
+      }
+     ],
+     "architectures": [
+      {
+       "arch": "x86_64",
+       "tag": "amd64-latest"
+      },
+      {
+       "arch": "arm64",
+       "tag": "arm64v8-latest"
+      }
+     ],
+     "changelog": [
+      {
+       "date": "2025-07-05",
+       "desc": "Rebase to Alpine 3.22."
+      }
+     ],
+     "config": {
+      "application_setup": "https://github.com/linuxserver/docker-overseerr?tab=readme-ov-file#application-setup",
+      "readonly_supported": true,
+      "nonroot_supported": true,
+      "env_vars": [
+       {
+        "name": "PUID",
+        "value": "1000",
+        "desc": "User ID",
+        "optional": false
+       },
+       {
+        "name": "PGID",
+        "value": "1000",
+        "desc": "Group ID",
+        "optional": false
+       },
+       {
+        "name": "TZ",
+        "value": "Etc/UTC",
+        "desc": "Timezone",
+        "optional": false
+       }
+      ],
+      "volumes": [
+       {
+        "path": "/config",
+        "host_path": "/path/to/overseerr/config",
+        "desc": "Persistent config files",
+        "optional": false
+       }
+      ],
+      "ports": [
+       {
+        "external": "5055",
+        "internal": "5055",
+        "desc": "Port for Overseerr's web interface.",
+        "optional": false
+       }
+      ]
+     }
+    },
+    {
+     "name": "qbittorrent",
+     "initial_date": "2018-02-12",
+     "github_url": "https://github.com/linuxserver/docker-qbittorrent",
+     "project_url": "https://www.qbittorrent.org/",
+     "project_logo": "https://github.com/linuxserver/docker-templates/raw/master/linuxserver.io/img/qbittorrent-icon.png",
+     "description": "The qbittorrent is a bittorrent client programmed in C++ / Qt that uses libtorrent (sometimes called libtorrent-rasterbar) by Arvid Norberg.",
+     "version": "5.3.0_v2.1.2-ls487",
+     "version_timestamp": "2026-11-08 14:11:05+00:00",
+     "category": "Downloaders",
+     "stable": true,
+     "deprecated": false,
+     "stars": 1775,
+     "monthly_pulls": 15326762,
+     "tags": [
+      {
+       "tag": "latest",
+       "desc": "Stable qbittorrent releases using libtorrent v2"
+      },
+      {
+       "tag": "libtorrentv1",
+       "desc": "Stable qbittorrent releases using libtorrent v1"
+      }
+     ],
+     "architectures": [
+      {
+       "arch": "x86_64",
+       "tag": "amd64-latest"
+      },
+      {
+       "arch": "arm64",
+       "tag": "arm64v8-latest"
+      }
+     ],
+     "changelog": [
+      {
+       "date": "2026-07-05",
+       "desc": "Rebase to Alpine 3.24."
+      }
+     ],
+     "config": {
+      "application_setup": "https://github.com/linuxserver/docker-qbittorrent?tab=readme-ov-file#application-setup",
+      "readonly_supported": true,
+      "nonroot_supported": true,
+      "env_vars": [
+       {
+        "name": "PUID",
+        "value": "1000",
+        "desc": "User ID",
+        "optional": false
+       },
+       {
+        "name": "PGID",
+        "value": "1000",
+        "desc": "Group ID",
+        "optional": false
+       },
+       {
+        "name": "TZ",
+        "value": "Etc/UTC",
+        "desc": "Timezone",
+        "optional": false
+       },
+       {
+        "name": "WEBUI_PORT",
+        "value": "8080",
+        "desc": "for changing the port of the web UI, see below for explanation",
+        "optional": false
+       },
+       {
+        "name": "TORRENTING_PORT",
+        "value": "6881",
+        "desc": "for changing the port of tcp/udp connection, see below for explanation",
+        "optional": false
+       }
+      ],
+      "volumes": [
+       {
+        "path": "/config",
+        "host_path": "/path/to/qbittorrent/appdata",
+        "desc": "Contains all relevant configuration files.",
+        "optional": false
+       },
+       {
+        "path": "/downloads",
+        "host_path": "/path/to/downloads",
+        "desc": "Location of downloads on disk.",
+        "optional": true
+       }
+      ],
+      "ports": [
+       {
+        "external": "8080",
+        "internal": "8080",
+        "desc": "WebUI",
+        "optional": false
+       },
+       {
+        "external": "6881",
+        "internal": "6881",
+        "desc": "tcp connection port",
+        "optional": false
+       },
+       {
+        "external": "6881",
+        "internal": "6881/udp",
+        "desc": "udp connection port",
+        "optional": false
+       }
+      ],
+      "custom": [
+       {
+        "name": "stop-timeout",
+        "name_compose": "stop_grace_period",
+        "value": "10s",
+        "desc": "If you have a large number of torrents you may need to increase the container stop timeout to ensure a clean shutdown.",
+        "optional": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "sabnzbd",
+     "initial_date": "2015-08-21",
+     "github_url": "https://github.com/linuxserver/docker-sabnzbd",
+     "project_url": "http://sabnzbd.org/",
+     "project_logo": "https://raw.githubusercontent.com/linuxserver/docker-templates/master/linuxserver.io/img/sabnzbd-banner.png",
+     "description": "sabnzbd makes Usenet as simple and streamlined as possible by automating everything we can. All you have to do is add an .nzb. SABnzbd takes over from there, where it will be automatically downloaded, verified, repaired, extracted and filed away with zero human interaction.",
+     "version": "5.1.3-ls281",
+     "version_timestamp": "2026-11-12 07:24:01+00:00",
+     "category": "Downloaders",
+     "stable": true,
+     "deprecated": false,
+     "stars": 370,
+     "monthly_pulls": 6686041,
+     "tags": [
+      {
+       "tag": "latest",
+       "desc": "Stable SABnzbd releases"
+      },
+      {
+       "tag": "unstable",
+       "desc": "Pre-releases from the develop branch"
+      },
+      {
+       "tag": "nightly",
+       "desc": "Latest commits from the develop branch"
+      }
+     ],
+     "architectures": [
+      {
+       "arch": "x86_64",
+       "tag": "amd64-latest"
+      },
+      {
+       "arch": "arm64",
+       "tag": "arm64v8-latest"
+      }
+     ],
+     "changelog": [
+      {
+       "date": "2026-07-04",
+       "desc": "Rebase to Alpine 3.24"
+      }
+     ],
+     "config": {
+      "application_setup": "https://github.com/linuxserver/docker-sabnzbd?tab=readme-ov-file#application-setup",
+      "readonly_supported": true,
+      "nonroot_supported": true,
+      "env_vars": [
+       {
+        "name": "PUID",
+        "value": "1000",
+        "desc": "User ID",
+        "optional": false
+       },
+       {
+        "name": "PGID",
+        "value": "1000",
+        "desc": "Group ID",
+        "optional": false
+       },
+       {
+        "name": "TZ",
+        "value": "Etc/UTC",
+        "desc": "Timezone",
+        "optional": false
+       }
+      ],
+      "volumes": [
+       {
+        "path": "/config",
+        "host_path": "/path/to/sabnzbd/config",
+        "desc": "Persistent config files",
+        "optional": false
+       },
+       {
+        "path": "/incomplete-downloads",
+        "host_path": "/path/to/incomplete/downloads",
+        "desc": "Local path for incomplete-downloads.",
+        "optional": true
+       },
+       {
+        "path": "/downloads",
+        "host_path": "/path/to/downloads",
+        "desc": "Local path for finished downloads.",
+        "optional": true
+       }
+      ],
+      "ports": [
+       {
+        "external": "8080",
+        "internal": "8080",
+        "desc": "HTTP port for the WebUI.",
+        "optional": false
+       }
+      ]
+     }
+    },
+    {
+     "name": "wireguard",
+     "initial_date": "2020-03-31",
+     "github_url": "https://github.com/linuxserver/docker-wireguard",
+     "project_url": "https://www.wireguard.com/",
+     "project_logo": "https://www.wireguard.com/img/wireguard.svg",
+     "description": "[WireGuard\u00ae] is an extremely simple yet fast and modern VPN that utilizes state-of-the-art cryptography. It aims to be faster, simpler, leaner, and more useful than IPsec, while avoiding the massive headache. It intends to be considerably more performant than OpenVPN. WireGuard is designed as a general purpose VPN for running on embedded interfaces and super computers alike, fit for many different circumstances. Initially released for the Linux kernel, it is now cross-platform (Windows, macOS, BSD, iOS, Android) and widely deployable. It is currently under heavy development, but already it might be regarded as the most secure, easiest to use, and simplest VPN solution in the industry.",
+     "version": "1.0.20260223-r0-ls130",
+     "version_timestamp": "2026-11-12 18:58:49+00:00",
+     "category": "Network,VPN",
+     "stable": true,
+     "deprecated": false,
+     "stars": 3655,
+     "monthly_pulls": 1343662,
+     "tags": [
+      {
+       "tag": "latest",
+       "desc": "Stable releases"
+      }
+     ],
+     "architectures": [
+      {
+       "arch": "x86_64",
+       "tag": "amd64-latest"
+      },
+      {
+       "arch": "arm64",
+       "tag": "arm64v8-latest"
+      }
+     ],
+     "changelog": [
+      {
+       "date": "2026-11-01",
+       "desc": "Run wg-quick from /usr/bin/local to avoid apparmor issues on Ubuntu 25+ with custom runtimes."
+      }
+     ],
+     "config": {
+      "application_setup": "https://github.com/linuxserver/docker-wireguard?tab=readme-ov-file#application-setup",
+      "readonly_supported": true,
+      "env_vars": [
+       {
+        "name": "PUID",
+        "value": "1000",
+        "desc": "User ID",
+        "optional": false
+       },
+       {
+        "name": "PGID",
+        "value": "1000",
+        "desc": "Group ID",
+        "optional": false
+       },
+       {
+        "name": "TZ",
+        "value": "Etc/UTC",
+        "desc": "Timezone",
+        "optional": false
+       },
+       {
+        "name": "SERVERURL",
+        "value": "wireguard.domain.com",
+        "desc": "External IP or domain name for docker host. Used in server mode. If set to `auto`, the container will try to determine and set the external IP automatically",
+        "optional": true
+       },
+       {
+        "name": "SERVERPORT",
+        "value": "51820",
+        "desc": "External port for docker host. Used in server mode.",
+        "optional": true
+       },
+       {
+        "name": "PEERS",
+        "value": "1",
+        "desc": "Number of peers to create confs for. Required for server mode. Can also be a list of names: `myPC,myPhone,myTablet` (alphanumeric only)",
+        "optional": true
+       },
+       {
+        "name": "PEERDNS",
+        "value": "auto",
+        "desc": "DNS server set in peer/client configs (can be set as `8.8.8.8`). Used in server mode. Defaults to `auto`, which uses wireguard docker host's DNS via included CoreDNS forward.",
+        "optional": true
+       },
+       {
+        "name": "INTERNAL_SUBNET",
+        "value": "10.13.13.0",
+        "desc": "Internal subnet for the wireguard and server and peers (only change if it clashes). Used in server mode.",
+        "optional": true
+       },
+       {
+        "name": "ALLOWEDIPS",
+        "value": "0.0.0.0/0",
+        "desc": "The IPs/Ranges that the peers will be able to reach using the VPN connection. If not specified the default value is: '0.0.0.0/0, ::0/0' This will cause ALL traffic to route through the VPN, if you want split tunneling, set this to only the IPs you would like to use the tunnel AND the ip of the server's WG ip, such as 10.13.13.1.",
+        "optional": true
+       },
+       {
+        "name": "PERSISTENTKEEPALIVE_PEERS",
+        "value": "",
+        "desc": "Set to `all` or a list of comma separated peers (ie. `1,4,laptop`) for the wireguard server to send keepalive packets to listed peers every 25 seconds. Useful if server is accessed via domain name and has dynamic IP. Used only in server mode.",
+        "optional": true
+       },
+       {
+        "name": "LOG_CONFS",
+        "value": "true",
+        "desc": "Generated QR codes will be displayed in the docker log. Set to `false` to skip log output.",
+        "optional": true
+       }
+      ],
+      "volumes": [
+       {
+        "path": "/config",
+        "host_path": "/path/to/wireguard/config",
+        "desc": "Contains all relevant configuration files.",
+        "optional": false
+       },
+       {
+        "path": "/lib/modules",
+        "host_path": "/lib/modules",
+        "desc": "Path to host kernel module for situations where it's not already loaded.",
+        "optional": true
+       }
+      ],
+      "ports": [
+       {
+        "external": "51820",
+        "internal": "51820/udp",
+        "desc": "wireguard port",
+        "optional": false
+       }
+      ],
+      "custom": [
+       {
+        "name": "sysctl",
+        "name_compose": "sysctls",
+        "value": [
+         "net.ipv4.conf.all.src_valid_mark=1"
+        ],
+        "desc": "Required for client mode.",
+        "optional": false
+       }
+      ],
+      "caps": [
+       {
+        "cap_add": "NET_ADMIN",
+        "desc": "Neccessary for Wireguard to create its VPN interface.",
+        "optional": false
+       },
+       {
+        "cap_add": "SYS_MODULE",
+        "desc": "Neccessary for loading Wireguard kernel module if it's not already loaded.",
+        "optional": true
+       }
+      ]
+     }
+    }
+   ]
+  }
+ }
+}

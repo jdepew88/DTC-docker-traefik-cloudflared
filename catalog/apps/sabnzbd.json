@@ -1,0 +1,146 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "sabnzbd",
+  "name": "SABnzbd",
+  "category": "downloading",
+  "section": "downloading",
+  "description": "Usenet downloader: add an .nzb and it downloads, verifies, repairs, extracts and files it.",
+  "maintainer": "The SABnzbd team (image: LinuxServer.io)",
+  "license": "GPL-2.0-or-later",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/linuxserver/docker-sabnzbd"
+  },
+  "docs": [
+    {
+      "title": "LinuxServer.io documentation",
+      "url": "https://docs.linuxserver.io/images/docker-sabnzbd/"
+    },
+    {
+      "title": "SABnzbd wiki",
+      "url": "https://sabnzbd.org/wiki/"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "untested",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "website": "https://sabnzbd.org",
+  "installable": true,
+  "identifiedBy": [
+    "lscr.io/linuxserver/sabnzbd",
+    "linuxserver/sabnzbd",
+    "ghcr.io/linuxserver/sabnzbd"
+  ],
+  "services": {
+    "app": {
+      "image": "lscr.io/linuxserver/sabnzbd:5.1.3-ls281@sha256:b356d0a9b22db584e9005364ec4e752dfc081ce501b7145e9a5c0bb38e4d1ba4",
+      "role": "app",
+      "ports": [
+        {
+          "container": 8080,
+          "protocol": "http",
+          "primary": true
+        }
+      ],
+      "environment": {
+        "PUID": "{{input:puid}}",
+        "PGID": "{{input:pgid}}",
+        "TZ": "{{timezone}}"
+      },
+      "volumes": [
+        {
+          "name": "config",
+          "target": "/config",
+          "kind": "volume",
+          "description": "Application settings and database."
+        },
+        {
+          "name": "data",
+          "target": "/data",
+          "kind": "volume",
+          "description": "Downloads (data/usenet/complete and incomplete) and, optionally, your library.",
+          "input": "dataFolder"
+        }
+      ]
+    }
+  },
+  "inputs": [
+    {
+      "id": "puid",
+      "type": "text",
+      "label": "User ID inside the container (PUID)",
+      "default": "1000",
+      "pattern": "^[0-9]{1,6}$",
+      "help": "LinuxServer.io convention. On Docker Desktop, Windows folders ignore Linux ownership, so the default is right unless the files live on a Linux share."
+    },
+    {
+      "id": "pgid",
+      "type": "text",
+      "label": "Group ID inside the container (PGID)",
+      "default": "1000",
+      "pattern": "^[0-9]{1,6}$"
+    },
+    {
+      "id": "dataFolder",
+      "type": "folder",
+      "label": "Shared media and downloads folder (optional)",
+      "required": false,
+      "help": "One folder that holds both downloads/ and your library folders (e.g. D:\\Data with D:\\Data\\downloads and D:\\Data\\media). Use the same folder in every download and media app so their paths match. Empty = a Docker volume of this app only."
+    }
+  ],
+  "privileges": [],
+  "dependencies": [],
+  "security": [
+    "Run the setup wizard right after installation and set a username and password (none by default).",
+    "Your Usenet provider credentials are stored inside SABnzbd's /config, not by DTC."
+  ],
+  "authentication": {
+    "forwardAuth": "caution",
+    "native": [
+      "local",
+      "api-key"
+    ],
+    "notes": [
+      "*arr apps use its API key; keep it local or publish only behind authentik with an API bypass."
+    ]
+  },
+  "limitations": [
+    "SABnzbd only answers host names it knows (host_whitelist): when you open it through a DTC hostname for the first time, add that name in Config -> Special -> host_whitelist.",
+    "Hardlinks and instant moves work only when downloads and the library are in the same mounted folder (the shared data folder); Windows folders shared into Docker Desktop do not support hardlinks, so imports are copied there.",
+    "LinuxServer.io image: PUID/PGID choose the user inside the container; settings in /config stay in a Docker volume (reliable permissions and locking on Docker Desktop). Docker Mods are not enabled."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Settings live in the volumes; an update changes only the pinned image."
+  },
+  "web": {
+    "service": "app",
+    "path": "/",
+    "localPort": 8280
+  },
+  "exposure": {
+    "default": "local"
+  },
+  "resources": {
+    "memoryMB": 250,
+    "diskMB": 365
+  },
+  "download": {
+    "compressedMB": 66,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "passed",
+    "live": "passed",
+    "date": "2026-11-28",
+    "notes": "Installed in isolation on a disposable deployment: plan, health, its own API or log, network isolation, modular stack on disk, stop/start, Traefik file route, backup and restore, removal with data (2026-11-28)."
+  }
+}

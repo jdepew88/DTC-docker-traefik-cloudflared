@@ -118,6 +118,28 @@ try {
   Test-Condition 'foreign Host header (DNS rebinding) -> 421 even with a session' ($r.Status -eq 421) (Short $r)
   $r = Invoke-RawHttp -Port $port -Path '/' -HostHeader "localhost:$port"
   Test-Condition 'localhost Host header is accepted' ($r.Status -eq 200)
+  # Keep-alive only on explicit request: two responses over one connection, then an error response closes it.
+  $ka = New-Object System.Net.Sockets.TcpClient; $kaOut = @()
+  try {
+    $ka.Connect('127.0.0.1', $port); $ks = $ka.GetStream(); $ks.ReadTimeout = 5000
+    $readOne = {
+      $buf = New-Object byte[] 65536; $acc = New-Object System.IO.MemoryStream; $headLen = -1; $len = 0
+      while ($true) {
+        $n = $ks.Read($buf, 0, $buf.Length); if ($n -le 0) { break }; $acc.Write($buf, 0, $n)
+        $t = [Text.Encoding]::ASCII.GetString($acc.ToArray())
+        if ($headLen -lt 0) { $i = $t.IndexOf("`r`n`r`n"); if ($i -ge 0) { $headLen = $i + 4; if ($t -match '(?im)^Content-Length:\s*(\d+)') { $len = [int]$Matches[1] } } }
+        if ($headLen -ge 0 -and $acc.Length -ge $headLen + $len) { break }
+      }
+      [Text.Encoding]::ASCII.GetString($acc.ToArray(), 0, [Math]::Max(0, $headLen))
+    }
+    foreach ($path in '/', '/app.js', '/api/status') {
+      $req = [Text.Encoding]::ASCII.GetBytes("GET $path HTTP/1.1`r`nHost: 127.0.0.1:$port`r`nConnection: keep-alive`r`n`r`n")
+      $ks.Write($req, 0, $req.Length); $kaOut += , (& $readOne)
+    }
+    $eof = $false; try { $eof = $ks.Read((New-Object byte[] 16), 0, 16) -le 0 } catch { $eof = $true }
+  } finally { $ka.Close() }
+  Test-Condition 'keep-alive (asked for): two responses on one connection; the 401 closes it' ($kaOut.Count -eq 3 -and $kaOut[0] -match '^HTTP/1.1 200' -and $kaOut[0] -match '(?im)^Connection: keep-alive' -and $kaOut[1] -match '^HTTP/1.1 200' -and $kaOut[2] -match '^HTTP/1.1 401' -and $kaOut[2] -match '(?im)^Connection: close' -and $eof) (($kaOut | ForEach-Object { ($_ -split "`r`n")[0] }) -join ' | ')
+  Test-Condition 'no keep-alive unless asked for (Connection: close by default)' ($r.Headers['connection'] -eq 'close') "$($r.Headers['connection'])"
   $r = Invoke-WebUi $ui POST '/api/validate' @{} -NoCsrf
   Test-Condition 'POST without CSRF token -> 403' ($r.Status -eq 403) (Short $r)
   $r = Invoke-WebUi $ui POST '/api/validate' @{} -Origin 'https://evil.example'
@@ -138,6 +160,22 @@ try {
   $s = Invoke-WebUi $ui GET '/api/status'
   Test-Condition 'status: Docker checks, instance and not-running stack' ($s.Status -eq 200 -and $s.Data.docker.EngineRunning -and $s.Data.instance.stackName -eq "tpx-webui-$id" -and
     @($s.Data.stack.Containers | Where-Object { $_.State -eq 'missing' }).Count -eq 3) (Short $s)
+  # One page load (overview, health, infrastructure) shares one status reading; any change forgets it.
+  $s2 = Invoke-WebUi $ui GET '/api/overview'
+  Test-Condition 'status memo: a second request within seconds reuses the same Docker and Traefik reading' ($s2.Status -eq 200 -and $s.Data.readAt -and $s2.Data.status.readAt -eq $s.Data.readAt) "$($s.Data.readAt) / $($s2.Data.status.readAt)"
+  # Milestone 6: a read whose browser has gone (a page change cancelled it) is skipped; the server goes on serving.
+  $gone = New-Object System.Net.Sockets.TcpClient
+  try {
+    $gone.Connect('127.0.0.1', $port)
+    $req = [Text.Encoding]::ASCII.GetBytes("GET /api/overview HTTP/1.1`r`nHost: 127.0.0.1:$port`r`nCookie: $($ui.Cookie)`r`nConnection: keep-alive`r`n`r`n")
+    $gone.GetStream().Write($req, 0, $req.Length)
+  } finally { $gone.Close() }
+  Start-Sleep -Milliseconds 300
+  $after = Invoke-WebUi $ui GET '/api/session'
+  Test-Condition 'a read whose browser disconnected does not disturb the server (the next request is answered)' ($after.Status -eq 200 -and $after.Data.ok) (Short $after)
+  $null = Invoke-WebUi $ui POST '/api/validate' @{}
+  $s3 = Invoke-WebUi $ui GET '/api/status'
+  Test-Condition 'status memo: a change (POST) makes the next request read Docker again' ($s3.Status -eq 200 -and $s3.Data.readAt -and $s3.Data.readAt -ne $s.Data.readAt) "$($s.Data.readAt) / $($s3.Data.readAt)"
 
   # --- Cloudflare token ----------------------------------------------------------------------------------------------
   $r = Invoke-WebUi $ui POST '/api/cloudflare/token' @{ token = 'not a token' }

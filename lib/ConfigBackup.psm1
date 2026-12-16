@@ -77,7 +77,7 @@ function Assert-CredentialFree($Settings, [string]$Text, [string]$What) {
 # --- Setup draft (config\setup.json) -----------------------------------------------------------------------------
 
 function Read-SetupDraftFile([string]$InstallPath) {
-  $draft = [pscustomobject][ordered]@{ version = 1; settings = $null; deployment = [pscustomobject][ordered]@{ mode = ''; tunnelChoice = ''; tunnelId = ''; tunnelName = ''; newTunnelName = '' }; contactEmail = ''; installedAt = '' }
+  $draft = [pscustomobject][ordered]@{ version = 1; settings = $null; deployment = [pscustomobject][ordered]@{ mode = ''; tunnelChoice = ''; tunnelId = ''; tunnelName = ''; newTunnelName = ''; primaryDomain = ''; defaultAuth = '' }; contactEmail = ''; installedAt = '' }
   $path = Join-Path $InstallPath 'config\setup.json'
   if (-not (Test-Path -LiteralPath $path)) { return $draft }
   try {

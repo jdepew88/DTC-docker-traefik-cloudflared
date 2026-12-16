@@ -1,0 +1,112 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "unbound",
+  "name": "Unbound",
+  "category": "networking",
+  "section": "infrastructure",
+  "description": "Validating, recursive, caching DNS resolver. Answers DNS itself from the root servers instead of forwarding to a public resolver; typically the upstream of Pi-hole.",
+  "maintainer": "NLnet Labs (image: Kyle Harding, klutchell/unbound)",
+  "license": "BSD-3-Clause",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/klutchell/unbound-docker"
+  },
+  "docs": [
+    {
+      "title": "Unbound documentation",
+      "url": "https://unbound.docs.nlnetlabs.nl/"
+    },
+    {
+      "title": "Image documentation",
+      "url": "https://github.com/klutchell/unbound-docker#readme"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "untested",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64",
+    "arm/v7",
+    "arm/v6"
+  ],
+  "website": "https://nlnetlabs.nl/projects/unbound/",
+  "installable": true,
+  "services": {
+    "app": {
+      "image": "klutchell/unbound:1.26.2@sha256:de8e624f84337bdb2d16540c0b203d5df2a981180421cb50ab4212b67542d8b4",
+      "role": "app",
+      "ports": [
+        {
+          "container": 53,
+          "protocol": "udp",
+          "publish": {
+            "address": "local",
+            "hostPort": 5335
+          }
+        },
+        {
+          "container": 53,
+          "protocol": "tcp",
+          "publish": {
+            "address": "local",
+            "hostPort": 5335
+          }
+        }
+      ],
+      "resources": {
+        "memoryMB": 30,
+        "diskMB": 20
+      }
+    }
+  },
+  "inputs": [],
+  "privileges": [],
+  "dependencies": [],
+  "security": [
+    "A recursive resolver must not be reachable from the internet (open resolvers are abused for amplification attacks): it is published on 127.0.0.1:5335 only."
+  ],
+  "authentication": {
+    "forwardAuth": "not-applicable",
+    "native": [],
+    "notes": [
+      "DNS service, no web interface."
+    ]
+  },
+  "limitations": [
+    "Pi-hole in Docker reaches it at host.docker.internal#5335 (or the Docker host address); its own DNS port 53 is not opened on the network.",
+    "Docker Desktop forwards DNS through its own network layer: resolution works, but query sources appear as one address."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Settings live in the volumes; an update changes only the pinned image."
+  },
+  "web": {
+    "service": "app",
+    "headless": true
+  },
+  "exposure": {
+    "default": "local"
+  },
+  "resources": {
+    "memoryMB": 30,
+    "diskMB": 217
+  },
+  "download": {
+    "compressedMB": 7,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "not-run",
+    "live": "not-run",
+    "date": "2026-11-28",
+    "notes": "New recipe: not yet installed on a test deployment."
+  },
+  "alternatives": [
+    "pihole"
+  ]
+}

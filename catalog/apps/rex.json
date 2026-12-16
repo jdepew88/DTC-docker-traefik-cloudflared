@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "rex",
+  "name": "Rex",
+  "category": "media",
+  "section": "downloading",
+  "description": "Candidate identity: debridmediamanager/rex, a Plex-compatible media server that owns no files and plays from debrid services and Stremio add-ons. Listed for confirmation only.",
+  "maintainer": "debridmediamanager (unconfirmed)",
+  "license": "NOASSERTION",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/debridmediamanager/rex"
+  },
+  "docs": [
+    {
+      "title": "rex on GitHub",
+      "url": "https://github.com/debridmediamanager/rex"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "untested",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64"
+  ],
+  "website": "https://github.com/debridmediamanager/rex",
+  "installable": false,
+  "installNote": "The project behind the name \"Rex\" has not been confirmed. The closest match found is debridmediamanager/rex; it is not installed until you confirm it is the application you meant, so a similarly named project is never substituted.",
+  "inputs": [],
+  "privileges": [],
+  "dependencies": [],
+  "security": [],
+  "authentication": {
+    "forwardAuth": "caution",
+    "native": [],
+    "notes": [
+      "Not assessed until the identity is confirmed."
+    ]
+  },
+  "limitations": [
+    "Identity unconfirmed: confirm the project (or give its link) before a recipe is written."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Settings live in the volumes; an update changes only the pinned image."
+  },
+  "exposure": {
+    "default": "access"
+  },
+  "resources": {
+    "memoryMB": 256,
+    "diskMB": 100
+  },
+  "download": {
+    "compressedMB": 0,
+    "source": "no image"
+  },
+  "testStatus": {
+    "static": "not-run",
+    "live": "not-run",
+    "date": "2026-11-28",
+    "notes": "Placeholder: identity unconfirmed, no recipe."
+  }
+}

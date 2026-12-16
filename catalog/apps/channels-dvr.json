@@ -4,6 +4,7 @@
   "id": "channels-dvr",
   "name": "Channels DVR Server",
   "category": "media",
+  "section": "media",
   "group": "C",
   "description": "DVR server for the Channels app (subscription required). On Windows the native installer is recommended; the container has limitations on Docker Desktop.",
   "maintainer": "Fancy Bits, LLC",
@@ -118,6 +119,10 @@
   "resources": {
     "memoryMB": 500,
     "diskMB": 600
+  },
+  "download": {
+    "compressedMB": 6,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
   },
   "testStatus": {
     "static": "passed",

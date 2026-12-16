@@ -4,6 +4,7 @@
   "id": "watchtower",
   "name": "Watchtower",
   "category": "updates",
+  "section": "infrastructure",
   "group": "E",
   "availability": "retired",
   "retired": {

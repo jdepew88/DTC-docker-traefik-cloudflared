@@ -361,7 +361,7 @@ try {
     $null = Invoke-PageScript $cdp "document.querySelector('input[name=detail-level][value=beginner]').click(); true"
     $null = Wait-PageCondition $cdp "[...document.querySelectorAll('main button')].some((b) => b.textContent.includes('Open existing deployment'))" 30
     $null = Invoke-PageScript $cdp "[...document.querySelectorAll('main button')].find((b) => b.textContent.includes('Open existing deployment')).click(); true"
-    $ok = Wait-PageCondition $cdp "location.hash.startsWith('#overview') && document.querySelector('.tiles') && !document.querySelector('main').innerText.includes('Loading')" 60
+    $ok = Wait-PageCondition $cdp "location.hash.startsWith('#overview') && document.querySelector('.fd-card') && !document.querySelector('main').innerText.includes('Loading')" 60
     Start-Sleep -Seconds 1
     $ot = [string](Invoke-PageScript $cdp "document.querySelector('main').innerText + ' ' + document.querySelector('#instance-pill').innerText")
     Test-Condition 'browser: after opening, the Overview shows the instance, domain, dashboard URL, services and the upgrade offer' ($ok -and $ot -match [regex]::Escape($stackA) -and $ot -match 'example\.test' -and $ot -match 'protected\.example\.test/dashboard' -and $ot -match 'Newer application files') ($ot.Substring(0, [Math]::Min(700, $ot.Length)))

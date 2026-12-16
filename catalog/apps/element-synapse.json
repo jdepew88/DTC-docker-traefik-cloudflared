@@ -1,0 +1,250 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "element-synapse",
+  "name": "Element with Matrix Synapse",
+  "category": "communication",
+  "section": "development",
+  "description": "Matrix chat: the Synapse homeserver and the Element web client in one stack (SQLite database, no federation by default).",
+  "maintainer": "Element (Synapse, Element Web)",
+  "license": "AGPL-3.0",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/element-hq/synapse"
+  },
+  "docs": [
+    {
+      "title": "Synapse in Docker",
+      "url": "https://element-hq.github.io/synapse/latest/setup/installation.html#docker-images-and-ansible-playbooks"
+    },
+    {
+      "title": "Synapse configuration",
+      "url": "https://element-hq.github.io/synapse/latest/usage/configuration/config_documentation.html"
+    },
+    {
+      "title": "Element Web configuration",
+      "url": "https://github.com/element-hq/element-web/blob/develop/docs/config.md"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "untested",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "website": "https://element.io",
+  "installable": true,
+  "aliases": [
+    "matrix",
+    "synapse",
+    "element"
+  ],
+  "services": {
+    "element": {
+      "image": "ghcr.io/element-hq/element-web:v1.12.17@sha256:f4a81a24d49a9c5b97e02e77a3013ec799873e500e69041078a28be98e4f1280",
+      "role": "app",
+      "label": "Element Web",
+      "ports": [
+        {
+          "container": 80,
+          "protocol": "http",
+          "primary": true
+        }
+      ],
+      "volumes": [
+        {
+          "name": "element-config",
+          "target": "/app/config.json",
+          "kind": "project",
+          "description": "Element configuration (homeserver address).",
+          "source": "element/config.json",
+          "readOnly": true
+        }
+      ],
+      "dependsOn": [
+        {
+          "service": "synapse",
+          "condition": "service_started"
+        }
+      ]
+    },
+    "synapse-setup": {
+      "image": "matrixdotorg/synapse:v1.166.0@sha256:2cdc84f1de4687af89e4b7b1fe7b5f93e0ee7913243b63f79b05319cb6a8f525",
+      "role": "init",
+      "label": "Generate homeserver.yaml (first start only)",
+      "entrypoint": [
+        "/bin/sh",
+        "-c"
+      ],
+      "command": [
+        "test -f /data/homeserver.yaml || /start.py generate"
+      ],
+      "environment": {
+        "SYNAPSE_SERVER_NAME": "{{input:serverName}}",
+        "SYNAPSE_REPORT_STATS": "no"
+      },
+      "volumes": [
+        {
+          "name": "synapse",
+          "target": "/data",
+          "kind": "volume",
+          "description": "Shared with Synapse."
+        }
+      ],
+      "resources": {
+        "memoryMB": 100,
+        "diskMB": 10
+      }
+    },
+    "synapse": {
+      "image": "matrixdotorg/synapse:v1.166.0@sha256:2cdc84f1de4687af89e4b7b1fe7b5f93e0ee7913243b63f79b05319cb6a8f525",
+      "role": "support",
+      "label": "Synapse homeserver",
+      "proxy": false,
+      "ports": [
+        {
+          "container": 8008,
+          "protocol": "http",
+          "publish": {
+            "address": "local",
+            "hostPort": 8008,
+            "input": "synapsePort"
+          }
+        }
+      ],
+      "environment": {
+        "SYNAPSE_CONFIG_PATH": "/data/homeserver.yaml"
+      },
+      "volumes": [
+        {
+          "name": "synapse",
+          "target": "/data",
+          "kind": "volume",
+          "description": "homeserver.yaml, signing key, SQLite database and media."
+        }
+      ],
+      "dependsOn": [
+        {
+          "service": "synapse-setup",
+          "condition": "service_completed_successfully"
+        }
+      ],
+      "resources": {
+        "memoryMB": 400,
+        "diskMB": 500
+      }
+    }
+  },
+  "inputs": [
+    {
+      "id": "serverName",
+      "type": "text",
+      "label": "Matrix server name (permanent)",
+      "required": true,
+      "pattern": "^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?(:[0-9]{2,5})?$",
+      "help": "The part after the colon in user IDs (@you:example.com). It can never be changed later."
+    },
+    {
+      "id": "homeserverUrl",
+      "type": "text",
+      "label": "Synapse address browsers use",
+      "default": "http://127.0.0.1:8008",
+      "pattern": "^https?://[A-Za-z0-9.-]+(:[0-9]{2,5})?/?$",
+      "help": "Local by default. To use Element from other devices, publish Synapse under a hostname (a second DTC route to its container, port 8008) and put that https address here."
+    },
+    {
+      "id": "synapsePort",
+      "type": "text",
+      "label": "Local port of Synapse",
+      "default": "8008",
+      "pattern": "^[0-9]{4,5}$"
+    },
+    {
+      "id": "adminUser",
+      "type": "text",
+      "label": "Administrator user name",
+      "default": "admin",
+      "pattern": "^[a-z0-9._=-]{1,64}$"
+    },
+    {
+      "id": "adminPassword",
+      "type": "password",
+      "label": "Administrator password"
+    }
+  ],
+  "privileges": [],
+  "dependencies": [],
+  "security": [
+    "Registration is closed (Synapse default); add users with register_new_matrix_user or the admin API.",
+    "Federation needs a public https hostname and /.well-known delegation; it is not configured here."
+  ],
+  "authentication": {
+    "forwardAuth": "caution",
+    "native": [
+      "local",
+      "oidc",
+      "sso"
+    ],
+    "notes": [
+      "Element Web can sit behind ForwardAuth; Synapse's client API (/_matrix) must not, or mobile and desktop clients cannot connect."
+    ]
+  },
+  "limitations": [
+    "Synapse is reachable only at its local port until you publish it; Element on other devices needs that public address.",
+    "SQLite suits a few users; move to PostgreSQL for more (Synapse documentation, port_db).",
+    "The generated homeserver.yaml is kept in the volume and never overwritten; edit it there."
+  ],
+  "files": [
+    {
+      "path": "element/config.json",
+      "content": "{\n  \"default_server_config\": {\n    \"m.homeserver\": { \"base_url\": \"{{input:homeserverUrl}}\", \"server_name\": \"{{input:serverName}}\" }\n  },\n  \"disable_custom_urls\": false,\n  \"disable_guests\": true,\n  \"brand\": \"Element\",\n  \"show_labs_settings\": false\n}\n"
+    }
+  ],
+  "postInstall": [
+    {
+      "service": "synapse",
+      "label": "Create the administrator account",
+      "command": [
+        "register_new_matrix_user",
+        "-c",
+        "/data/homeserver.yaml",
+        "-u",
+        "{{input:adminUser}}",
+        "-p",
+        "{{input:adminPassword}}",
+        "-a",
+        "http://localhost:8008"
+      ]
+    }
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Synapse migrates its database on start; read its upgrade notes before skipping several versions."
+  },
+  "web": {
+    "service": "element",
+    "path": "/",
+    "localPort": 8065
+  },
+  "exposure": {
+    "default": "access"
+  },
+  "resources": {
+    "memoryMB": 520,
+    "diskMB": 597
+  },
+  "download": {
+    "compressedMB": 159,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "not-run",
+    "live": "not-run",
+    "date": "2026-11-28",
+    "notes": "New recipe: not yet installed on a test deployment."
+  }
+}

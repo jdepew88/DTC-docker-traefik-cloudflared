@@ -4,6 +4,7 @@
   "id": "whats-up-docker",
   "name": "What's Up Docker",
   "category": "updates",
+  "section": "infrastructure",
   "group": "A",
   "description": "Notifies you when newer images exist for your containers, with a web interface. Installed notification-only: it never updates anything, and it reads Docker through a read-only socket proxy.",
   "maintainer": "getwud",
@@ -155,6 +156,10 @@
   "resources": {
     "memoryMB": 190,
     "diskMB": 270
+  },
+  "download": {
+    "compressedMB": 125,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
   },
   "testStatus": {
     "static": "passed",

@@ -4,6 +4,7 @@
   "id": "arcane",
   "name": "Arcane",
   "category": "management",
+  "section": "infrastructure",
   "description": "Modern web interface to manage Docker containers, images and Compose projects.",
   "maintainer": "getarcaneapp",
   "license": "BSD-3-Clause",
@@ -136,6 +137,10 @@
   "resources": {
     "memoryMB": 200,
     "diskMB": 400
+  },
+  "download": {
+    "compressedMB": 58,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
   },
   "testStatus": {
     "static": "passed",

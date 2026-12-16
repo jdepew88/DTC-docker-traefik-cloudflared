@@ -8,11 +8,17 @@ Set-StrictMode -Version 2.0
 # configuration; ConvertTo-InfrastructureModel is pure and is unit-tested with fixture facts.
 
 $script:Dimensions = @('detected', 'configured', 'running', 'reachable', 'authenticated', 'verified')
+# Which health layer a component belongs to (lib\AppStatus.psm1): core infrastructure, the Cloudflare part (core only
+# when Cloudflare Tunnel is used), routing configuration, optional subsystems, applications, tools.
+$script:Scopes = @{ browser = 'client'; dns = 'tunnel'; edge = 'tunnel'; access = 'subsystem'; tunnel = 'tunnel'; cloudflared = 'tunnel'; traefik = 'core'
+  router = 'routing'; middleware = 'routing'; identity = 'subsystem'; service = 'routing'; network = 'core'; app = 'application'; docker = 'core'
+  compose = 'tool'; 'socket-proxy' = 'core'; manager = 'core' }
 
 function New-ComponentRecord([string]$Id, [string]$Kind, [bool]$Optional = $false) {
   $dims = [ordered]@{}
   foreach ($d in $script:Dimensions) { $dims[$d] = $null }
-  return [ordered]@{ id = $Id; kind = $Kind; optional = $Optional; applicable = $true; dims = $dims; evidence = (New-Object System.Collections.ArrayList); facts = [ordered]@{} }
+  $scope = $(if ($script:Scopes.ContainsKey($Id)) { $script:Scopes[$Id] } else { 'core' })
+  return [ordered]@{ id = $Id; kind = $Kind; optional = $Optional; scope = $scope; applicable = $true; dims = $dims; evidence = (New-Object System.Collections.ArrayList); facts = [ordered]@{} }
 }
 
 # Records one observation: the dimension becomes $false if any observation for it is $false.
@@ -95,9 +101,9 @@ function Get-InfrastructureFacts {
   $facts.containerManagers = @(Get-ContainerManagers)
   $facts.targets = [ordered]@{}
   foreach ($name in $targets.Keys) {
-    $r = Invoke-Docker inspect $name --format '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}|{{.Config.Image}}'
-    if ($r.ExitCode -eq 0) { $p = ((@($r.Output) -join '').Trim()).Split('|'); $facts.targets[$name] = [ordered]@{ exists = $true; state = $p[0]; health = $p[1]; image = $p[2] } }
-    else { $facts.targets[$name] = [ordered]@{ exists = $false; state = 'missing'; health = ''; image = '' } }
+    $r = Invoke-Docker inspect $name --format '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}|{{.Config.Image}}|{{.State.ExitCode}}|{{.State.OOMKilled}}|{{.RestartCount}}'
+    if ($r.ExitCode -eq 0) { $p = ((@($r.Output) -join '').Trim()).Split('|'); $facts.targets[$name] = [ordered]@{ exists = $true; state = $p[0]; health = $p[1]; image = $p[2]; exitCode = $(if ($p.Count -gt 3) { [int]$p[3] } else { 0 }); oomKilled = ($p.Count -gt 4 -and $p[4] -eq 'true'); restartCount = $(if ($p.Count -gt 5) { [int]$p[5] } else { 0 }) } }
+    else { $facts.targets[$name] = [ordered]@{ exists = $false; state = 'missing'; health = ''; image = ''; exitCode = 0; oomKilled = $false; restartCount = 0 } }
   }
   return $facts
 }
@@ -327,26 +333,49 @@ function ConvertTo-InfrastructureModel {
     $c.facts.network = $pn
   }
 
-  $c = & $addC (New-ComponentRecord 'app' 'hop')
+  # Applications are optional: a stopped application is a normal state, so it adds "not checked" evidence (never $false)
+  # and its network connectivity is not evaluated until it runs. Only evidence of a fault in a specific application
+  # (missing container, out-of-memory or error exit, restart loop, failed health check, running without the shared
+  # network) adds $false - and that is the application's problem, never a core infrastructure failure (lib\AppStatus.psm1).
+  $c = & $addC (New-ComponentRecord 'app' 'hop' $true)
+  $c.scope = 'application'
   $targets = Get-FactValue $Facts 'targets' ([ordered]@{})
+  $appStates = New-Object System.Collections.ArrayList
   if (-not $enabled.Count) { Add-Evidence $c 'configured' $false 'No application is published yet.' }
   else {
     Add-Evidence $c 'configured' $true "$($enabled.Count) enabled service(s): $(($enabled | ForEach-Object { $_.name }) -join ', ')."
     foreach ($s in $enabled) {
-      if ($s.target.type -ne 'docker') { Add-Evidence $c 'detected' $null "$($s.name): $($s.target.host):$($s.target.port) runs outside Docker (checked with Check health)."; continue }
+      if ($s.target.type -ne 'docker') { Add-Evidence $c 'detected' $null "$($s.name): $($s.target.host):$($s.target.port) runs outside Docker (external; checked with Check health)."; $null = $appStates.Add([ordered]@{ name = $s.name; state = 'external'; text = 'External' }); continue }
       $t = Get-FactValue $targets ([string]$s.target.host) $null
       if (-not $t) { continue }
       Add-Evidence $c 'detected' ([bool]$t.exists) "$($s.name): container $($s.target.host) $(if ($t.exists) { 'exists' } else { 'was not found' })."
-      if ($t.exists) {
-        Add-Evidence $c 'running' ($t.state -eq 'running') "$($s.name): $($s.target.host) is $($t.state)$(if ($t.health) { " ($($t.health))" })."
+      if (-not $t.exists) { $null = $appStates.Add([ordered]@{ name = $s.name; state = 'missing'; text = 'Missing' }); continue }
+      $code = [int](Get-FactValue $t 'exitCode' 0)
+      if ($t.state -eq 'running') {
+        $unhealthy = ([string]$t.health -eq 'unhealthy')
+        Add-Evidence $c 'running' $true "$($s.name): $($s.target.host) is running$(if ($t.health) { " ($($t.health))" })."
+        if ($unhealthy) { Add-Evidence $c 'verified' $false "$($s.name): its own health check fails." }
+        $on = $null
         if ($pn -and $pn.exists) {
           $on = @($pn.containers | Where-Object { $_.name -eq $s.target.host }).Count -gt 0
-          Add-Evidence $c 'reachable' $on "$($s.name): $(if ($on) { 'attached to' } else { 'NOT attached to' }) '$($pn.name)'."
+          Add-Evidence $c 'reachable' $on "$($s.name): $(if ($on) { 'attached to' } else { 'running but NOT attached to' }) '$($pn.name)'$(if (-not $on) { ': an application configuration problem' })."
         }
+        $null = $appStates.Add([ordered]@{ name = $s.name; state = $(if ($unhealthy -or $on -eq $false) { 'problem' } else { 'running' }); text = $(if ($unhealthy) { 'Running, unhealthy' } elseif ($on -eq $false) { 'Running, not on the shared network' } else { 'Running' }) })
+      } elseif ([bool](Get-FactValue $t 'oomKilled' $false) -or $t.state -eq 'dead' -or ($t.state -eq 'exited' -and $code -notin 0, 137, 143 -and -not [bool](Get-FactValue $t 'stopRequested' $false)) -or ($t.state -eq 'restarting' -and [int](Get-FactValue $t 'restartCount' 0) -ge 3)) {
+        $why = $(if ([bool](Get-FactValue $t 'oomKilled' $false)) { 'terminated: out of memory' } elseif ($t.state -eq 'dead') { 'dead' } elseif ($t.state -eq 'restarting') { "restart loop ($([int](Get-FactValue $t 'restartCount' 0)) restarts)" } else { "exited with error code $code" })
+        Add-Evidence $c 'running' $false "$($s.name): $($s.target.host) failed ($why). An application problem, not an infrastructure one."
+        $null = $appStates.Add([ordered]@{ name = $s.name; state = 'problem'; text = "Failed: $why" })
+      } else {
+        $label = $(if ($t.state -eq 'created') { 'not started' } elseif ($t.state -eq 'paused') { 'paused' } elseif ($t.state -eq 'restarting') { 'restarting' } else { "stopped (exit code $code)" })
+        Add-Evidence $c 'running' $null "$($s.name): $($s.target.host) is $label. Optional applications may be stopped; network connectivity is checked once it runs."
+        $null = $appStates.Add([ordered]@{ name = $s.name; state = 'stopped'; text = (Get-Culture).TextInfo.ToTitleCase($label.Substring(0, 1)) + $label.Substring(1) })
       }
     }
     Add-Evidence $c 'verified' $null 'An application is verified only by a real HTTP request (Check health).'
   }
+  $c.facts.applications = $appStates.ToArray()
+  $c.facts.counts = [ordered]@{ running = @($appStates | Where-Object { $_.state -eq 'running' }).Count; stopped = @($appStates | Where-Object { $_.state -eq 'stopped' }).Count
+    problem = @($appStates | Where-Object { $_.state -in 'problem', 'missing' }).Count; external = @($appStates | Where-Object { $_.state -eq 'external' }).Count }
 
   # Configuration tools and supporting components (not hops of a request).
   $docker = Get-FactValue $Facts 'docker' $null

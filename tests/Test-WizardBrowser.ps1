@@ -119,7 +119,7 @@ try {
   Set-Viewport $cdp 1366 900
   Open-Page $cdp $ui.LaunchUrl
   $null = Wait-PageCondition $cdp "document.readyState === 'complete' && window.TPMApp" 60
-  Go 'services' "document.querySelector('main h1') && document.querySelector('main h1').textContent === 'Services'"
+  Go 'services' "document.querySelector('main h1') && document.querySelector('main h1').textContent === 'Published Services'"
   # Services > Enter an HTTP backend manually.
   $null = Js "[...document.querySelectorAll('a.entry-card')].find((a) => a.innerText.includes('Enter an HTTP backend manually')).click(); true"
   if (-not (Wait "document.querySelector('#svc-display') && document.querySelector('#svc-backend')" 90)) {
@@ -188,7 +188,7 @@ try {
   $null = Js "document.querySelector('input[name=svc-where][value=lan]').click(); true"; $null = Wait "__t.cand('$gateway')" 60
   Test-Condition 'options: switching to "Docker container" and back keeps the typed address and the chosen backend' ([string](Js "document.querySelector('#svc-address').value") -eq $AppAddress -and (Js '__t.selected()') -eq $gateway) "$([string](Js "document.querySelector('#svc-address').value")) $([string](Js '__t.selected()'))"
   # Back and forward in the browser.
-  $null = Js "location.hash = '#overview'; true"; $null = Wait "document.querySelector('.tiles') || document.querySelector('main h1')" 30
+  $null = Js "location.hash = '#overview'; true"; $null = Wait "document.querySelector('.fd-card') || document.querySelector('main h1')" 30
   $null = Js "history.back(); true"; $ok = Wait "__t.cand('$gateway')" 60
   Test-Condition 'navigation: leaving the form and coming back (browser Back) keeps the address and the chosen backend' ($ok -and [string](Js "document.querySelector('#svc-address').value") -eq $AppAddress -and (Js '__t.selected()') -eq $gateway) ([string](Js '__t.selected()'))
 

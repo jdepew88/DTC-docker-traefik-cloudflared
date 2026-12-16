@@ -1,0 +1,127 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "navidrome",
+  "name": "Navidrome",
+  "category": "media",
+  "section": "media",
+  "description": "Music server and streamer compatible with Subsonic/OpenSubsonic clients.",
+  "maintainer": "Deluan Quintao and contributors",
+  "license": "GPL-3.0",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/navidrome/navidrome"
+  },
+  "docs": [
+    {
+      "title": "Installing with Docker",
+      "url": "https://www.navidrome.org/docs/installation/docker/"
+    },
+    {
+      "title": "Configuration options",
+      "url": "https://www.navidrome.org/docs/usage/configuration-options/"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "untested",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64",
+    "arm/v7",
+    "arm/v6",
+    "386"
+  ],
+  "website": "https://www.navidrome.org",
+  "installable": true,
+  "services": {
+    "app": {
+      "image": "deluan/navidrome:0.59.0@sha256:4edc8a1de3e042f30b78a478325839f4395177eb8201c27543dccc0eba674f23",
+      "role": "app",
+      "ports": [
+        {
+          "container": 4533,
+          "protocol": "http",
+          "primary": true
+        }
+      ],
+      "environment": {
+        "ND_LOGLEVEL": "info",
+        "ND_SCANSCHEDULE": "1h",
+        "TZ": "{{timezone}}"
+      },
+      "volumes": [
+        {
+          "name": "data",
+          "target": "/data",
+          "kind": "volume",
+          "description": "Database, cache and settings."
+        },
+        {
+          "name": "music",
+          "target": "/music",
+          "kind": "folder",
+          "description": "Your music, read-only.",
+          "input": "musicFolder",
+          "readOnly": true
+        }
+      ]
+    }
+  },
+  "inputs": [
+    {
+      "id": "musicFolder",
+      "type": "folder",
+      "label": "Music folder",
+      "required": true,
+      "help": "An existing folder with your music, e.g. D:\\Music. Mounted read-only."
+    }
+  ],
+  "privileges": [],
+  "dependencies": [],
+  "security": [
+    "The first account created becomes the administrator."
+  ],
+  "authentication": {
+    "forwardAuth": "caution",
+    "native": [
+      "local",
+      "reverse-proxy"
+    ],
+    "notes": [
+      "Subsonic clients authenticate to Navidrome itself; ForwardAuth would block them."
+    ]
+  },
+  "limitations": [
+    "Changes in Windows folders are picked up by the hourly scan, not instantly."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Settings live in the volumes; an update changes only the pinned image."
+  },
+  "web": {
+    "service": "app",
+    "path": "/",
+    "localPort": 4533
+  },
+  "exposure": {
+    "default": "access"
+  },
+  "resources": {
+    "memoryMB": 150,
+    "diskMB": 435
+  },
+  "download": {
+    "compressedMB": 94,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "not-run",
+    "live": "not-run",
+    "date": "2026-11-28",
+    "notes": "New recipe: not yet installed on a test deployment."
+  }
+}

@@ -4,6 +4,7 @@
   "id": "diun",
   "name": "Diun",
   "category": "updates",
+  "section": "infrastructure",
   "group": "A",
   "description": "Docker Image Update Notifier: headless, notification-only checks for newer image versions (ntfy, mail, Discord, webhooks, ...).",
   "maintainer": "CrazyMax",
@@ -163,6 +164,10 @@
   "resources": {
     "memoryMB": 80,
     "diskMB": 80
+  },
+  "download": {
+    "compressedMB": 40,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
   },
   "testStatus": {
     "static": "passed",

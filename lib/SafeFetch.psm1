@@ -16,7 +16,8 @@ $script:DefaultAllowedHosts = @(
   'hub.docker.com', 'registry-1.docker.io', 'auth.docker.io', 'production.cloudflare.docker.com', 'production.cloudfront.docker.com',
   'ghcr.io', 'pkg-containers.githubusercontent.com', 'lscr.io', 'quay.io', '.quay.io', 'cdn01.quay.io', 'cdn02.quay.io', 'cdn03.quay.io',
   'api.github.com', 'github.com', 'raw.githubusercontent.com', 'objects.githubusercontent.com', 'codeload.github.com',
-  'ca.unraid.net'
+  'ca.unraid.net',
+  'api.linuxserver.io'
 )
 $script:Handler = $null
 $script:Resolver = $null

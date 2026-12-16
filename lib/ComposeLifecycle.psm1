@@ -78,6 +78,7 @@ function ConvertFrom-ContainerInspect($Inspect) {
     state = [string](Get-LcProp $st 'Status' ''); exitCode = [int](Get-LcProp $st 'ExitCode' 0); health = [string](Get-LcProp $health 'Status' '')
     hasHealthcheck = [bool]($test.Count -and $test[0] -ne 'NONE'); restartPolicy = $(if ($policy) { $policy } else { 'no' }); restartCount = [int](Get-LcProp $Inspect 'RestartCount' 0)
     startedAt = [string](Get-LcProp $st 'StartedAt' ''); finishedAt = [string](Get-LcProp $st 'FinishedAt' '')
+    oomKilled = [bool](Get-LcProp $st 'OOMKilled' $false); error = [string](Get-LcProp $st 'Error' '')
     dependsOn = $deps; networks = $networks; ports = $ports; mounts = $mounts
   }
 }

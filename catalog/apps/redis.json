@@ -4,6 +4,7 @@
   "id": "redis",
   "name": "Redis / Valkey",
   "category": "tools",
+  "section": "building-blocks",
   "group": "B",
   "availability": "reference",
   "description": "In-memory cache. Added only to apps that need one (Immich, Dispatcharr modular), as Valkey (BSD-licensed, Redis-compatible).",

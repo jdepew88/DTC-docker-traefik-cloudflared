@@ -58,6 +58,9 @@
     plus: ['M12 5v14', 'M5 12h14'], download: ['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'M7 10l5 5 5-5', 'M12 15V3'],
     upload: ['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'M17 8l-5-5-5 5', 'M12 3v12'], external: ['M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6', 'M15 3h6v6', 'M10 14 21 3'],
     edit: ['M12 20h9', 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'], key: ['M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4'],
+    menu: ['M3 6h18', 'M3 12h18', 'M3 18h18'], more: ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'],
+    copy: ['M9 9h11v11H9z', 'M5 15H4V4h11v1'], sidebar: ['M3 4h18v16H3z', 'M9 4v16'],
+    'chevrons-left': ['m11 17-5-5 5-5', 'm18 17-5-5 5-5'], 'chevrons-right': ['m13 17 5-5-5-5', 'm6 17 5-5-5-5'],
     folder: ['M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z'], help: ['M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3', 'M12 17h.01', 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0z'],
   };
   function icon(name, cls = '') {
@@ -96,13 +99,21 @@
 
   // --- API ------------------------------------------------------------------------------------------------------------------
   const session = { csrf: '', onSignedOut: null };
+  // Page reads (Milestone 6): the slow, read-only data of one page. Leaving the page cancels them (newPage), so the next
+  // page does not wait behind answers nobody will see; the server skips a read whose browser has gone. A cancelled
+  // read never settles: the page that asked for it simply stops. Changes and the shared status reads are never cancelled.
+  const PAGE_READS = /^\/api\/(health(\?|$)|infrastructure$|overview$|applications$|services$|identity\?|onboarding(\/discover)?$|managers$|apps$|catalog)/;
+  let pageCtl = new AbortController();
+  function newPage() { try { pageCtl.abort(); } catch (e) { /* nothing to cancel */ } pageCtl = new AbortController(); }
+  const never = () => new Promise(() => {});
   async function api(method, path, body) {
     const opts = { method, headers: { Accept: 'application/json' }, credentials: 'same-origin' };
     if (method !== 'GET') { opts.headers['Content-Type'] = 'application/json'; opts.headers['X-CSRF-Token'] = session.csrf; opts.body = JSON.stringify(body || {}); }
+    else if (PAGE_READS.test(path)) opts.signal = pageCtl.signal;
     let res;
-    try { res = await fetch(path, opts); } catch (e) { throw new Error('The web UI server is not reachable. Is webui.ps1 still running?'); }
+    try { res = await fetch(path, opts); } catch (e) { if (e && e.name === 'AbortError') return never(); throw new Error('The web UI server is not reachable. Is webui.ps1 still running?'); }
     let data = null;
-    try { data = await res.json(); } catch (e) { data = null; }
+    try { data = await res.json(); } catch (e) { if (e && e.name === 'AbortError') return never(); data = null; }
     if (res.status === 401 && session.onSignedOut) session.onSignedOut();
     if (!res.ok) { const err = new Error((data && data.error) || `Request failed (HTTP ${res.status}).`); err.status = res.status; err.data = data || {}; throw err; }
     return data;
@@ -149,6 +160,9 @@
   // Content shown only from a detail level up (hidden by CSS, so switching levels needs no re-render).
   function gate(minLevel, ...children) { return h('div', { 'data-min-level': minLevel }, children); }
   function gateSpan(minLevel, ...children) { return h('span', { 'data-min-level': minLevel }, children); }
+  // Guidance for the lower levels: shown up to maxLevel, hidden above it (Milestone 7: levels reveal progressively
+  // rather than repeating explanations to people who chose Advanced or Expert).
+  function guide(maxLevel, ...children) { return h('div', { 'data-max-level': maxLevel }, children); }
   function beginnerOnly(...children) { return h('div', { 'data-only-level': 'beginner' }, children); }
 
   // --- Contextual help (learning catalog) ------------------------------------------------------------------------------------
@@ -177,7 +191,7 @@
       if (open) { if (panel) panel.remove(); panel = null; btn.setAttribute('aria-expanded', 'false'); return; }
       const t = catalog.byId[topicId];
       panel = h('div', { class: 'help-panel', role: 'note' },
-        t ? [h('p', null, h('strong', null, t.title), ' — ', t.summary), topicLinks(t), h('p', { class: 'small' }, h('a', { href: `#help/${t.id}` }, 'More in Help and Learning'))] : h('p', null, 'No help for this item yet.'));
+        t ? [h('p', null, h('strong', null, t.title), ' — ', t.summary), topicLinks(t), h('p', { class: 'small' }, h('a', { href: `#help/${t.id}` }, 'More in Help & Learning'))] : h('p', null, 'No help for this item yet.'));
       const host = btn.closest('[data-help-host]') || btn.parentElement;
       host.append(panel);
       btn.setAttribute('aria-expanded', 'true');
@@ -305,10 +319,60 @@
     });
   }
 
+  // --- Copy and overflow menus ------------------------------------------------------------------------------------------
+  function copyButton(value, label, { text = 'Copy', compact = false } = {}) {
+    return h('button', { type: 'button', class: `btn small ${compact ? 'ghost icon-only' : ''}`.trim(), 'aria-label': `Copy ${label}`, title: `Copy ${label}`,
+      onclick: async () => { try { await navigator.clipboard.writeText(value); toast(`Copied: ${label}`); } catch (e) { toast('Copy failed; select the text instead.', true); } } },
+    icon('copy'), compact ? null : text);
+  }
+  // A long endpoint on one line: never broken mid-name; cut with an ellipsis where space runs out, full value in the
+  // tooltip (and, where it matters, a copy control next to it).
+  function endpoint(value, { href = null, cls = '' } = {}) {
+    const attrs = { class: `endpoint mono ${cls}`.trim(), title: value, translate: 'no' };
+    return href ? h('a', { ...attrs, href, target: '_blank', rel: 'noopener noreferrer' }, value) : h('span', attrs, value);
+  }
+  // Menu button (WAI-ARIA menu button pattern): Enter, Space or ArrowDown opens it; arrows, Home and End move; Escape
+  // and Tab close it. items: [{ label, onSelect, danger, cls, hidden }] (null entries are skipped).
+  let openMenu = null;
+  function closeOpenMenu(focusButton) { if (!openMenu) return; const m = openMenu; openMenu = null; m.list.hidden = true; m.btn.setAttribute('aria-expanded', 'false'); m.wrap.classList.remove('open', 'up'); if (focusButton) m.btn.focus(); }
+  document.addEventListener('click', (e) => { if (openMenu && !openMenu.wrap.contains(e.target)) closeOpenMenu(false); });
+  function menuButton(label, items, { text = '', cls = '' } = {}) {
+    const list = h('div', { class: 'menu-list', role: 'menu', 'aria-label': label, hidden: true });
+    const btn = h('button', { type: 'button', class: `btn small menu-btn ${cls}`.trim(), 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': label, title: label }, icon('more'), text ? h('span', null, text) : null);
+    const wrap = h('div', { class: 'menu-wrap' }, btn, list);
+    const entries = () => Array.from(list.querySelectorAll('[role=menuitem]')).filter((x) => x.offsetParent !== null);
+    const me = { wrap, btn, list };
+    function open(focus) {
+      if (openMenu && openMenu !== me) closeOpenMenu(false);
+      list.hidden = false; btn.setAttribute('aria-expanded', 'true'); wrap.classList.add('open'); openMenu = me;
+      const r = list.getBoundingClientRect();
+      if (r.bottom > window.innerHeight - 8 && r.height < wrap.getBoundingClientRect().top - 64) wrap.classList.add('up');
+      const all = entries(); if (all.length) (focus === 'last' ? all[all.length - 1] : all[0]).focus();
+    }
+    arr(items).filter(Boolean).forEach((it) => {
+      const b = h('button', { type: 'button', role: 'menuitem', tabindex: '-1', class: `menu-item ${it.danger ? 'danger' : ''} ${it.cls || ''}`.trim() }, it.icon ? icon(it.icon) : null, it.label);
+      b.addEventListener('click', (e) => { closeOpenMenu(false); btn.focus(); it.onSelect(e, btn); });
+      list.append(b);
+    });
+    btn.addEventListener('click', () => { if (openMenu === me) closeOpenMenu(false); else open('first'); });
+    btn.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); open(e.key === 'ArrowUp' ? 'last' : 'first'); } });
+    list.addEventListener('keydown', (e) => {
+      const all = entries(); const i = all.indexOf(document.activeElement);
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeOpenMenu(true); }
+      else if (e.key === 'Tab') closeOpenMenu(false);
+      else if (e.key === 'ArrowDown') { e.preventDefault(); all[(i + 1) % all.length].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); all[(i - 1 + all.length) % all.length].focus(); }
+      else if (e.key === 'Home') { e.preventDefault(); all[0].focus(); }
+      else if (e.key === 'End') { e.preventDefault(); all[all.length - 1].focus(); }
+    });
+    return wrap;
+  }
+
   window.TPMUI = {
-    $, $$, arr, h, append, clear, fill, icon, chip, plainChip, checkItem, toast, session, api, withBusy, download, store, storeJson,
+    $, $$, arr, h, append, clear, fill, icon, chip, plainChip, checkItem, toast, session, api, newPage, withBusy, download, store, storeJson, guide,
     getLevel, setLevel, onLevelChange, atLeast, getTheme, setTheme, gate, gateSpan, beginnerOnly,
     catalog, loadCatalog, topicLinks, help, field, output, diffBlock, kv, technical,
     setReviewScope, reviewPanel, isReviewed, topology, openDialog, wireDialogs, confirmDialog,
+    copyButton, endpoint, menuButton, closeOpenMenu,
   };
 })();

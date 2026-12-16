@@ -403,5 +403,69 @@ function Get-BackendEnvironment {
   return $value
 }
 
+# Pure: the ways a routed service can be reached, for the Services page. Only facts are reported: a public hostname
+# that is published, a host port Docker actually publishes, the backend Traefik uses, and a local reverse proxy
+# hostname only when the service names one (localHostnames; nothing creates it today). Nothing is invented: no LAN IP
+# is guessed, no port is published, and databases or caches never appear as access methods.
+#   kind: public | local-proxy | direct | docker; browsable: the browser on this PC can open url.
+function Get-ServiceConnectionMethods {
+  param([Parameter(Mandatory = $true)]$Service, $Containers = @(), [bool]$InventoryAvailable = $true)
+  $methods = New-Object System.Collections.ArrayList
+  $target = Get-ResolverProp $Service 'target' $null
+  $proto = [string](Get-ResolverProp $target 'protocol' 'http'); if ($proto -notin 'http', 'https') { $proto = 'http' }
+  $tHost = [string](Get-ResolverProp $target 'host' '')
+  $tPort = [int](Get-ResolverProp $target 'port' 0)
+  $tType = [string](Get-ResolverProp $target 'type' '')
+  $path = [string](Get-ResolverProp $Service 'pathPrefix' '')
+  $enabled = [bool](Get-ResolverProp $Service 'enabled' $true)
+  $cf = Get-ResolverProp $Service 'cloudflare' $null
+  $publish = [bool](Get-ResolverProp $cf 'publish' $false)
+  $access = [bool](Get-ResolverProp $cf 'access' $false)
+  foreach ($hn in @(Get-ResolverProp $Service 'hostnames' @())) {
+    if (-not $hn -or -not $publish) { continue }
+    $note = $(if (-not $enabled) { 'The Traefik route is turned off, so this address does not answer.' } elseif ($access) { 'Cloudflare Access asks visitors to sign in first.' } else { 'Through your Cloudflare Tunnel.' })
+    $null = $methods.Add([ordered]@{ kind = 'public'; label = 'Public (Cloudflare Tunnel)'; url = "https://$hn$path"; browsable = $enabled; note = $note })
+  }
+  foreach ($hn in @(Get-ResolverProp $Service 'localHostnames' @())) {
+    if (-not $hn) { continue }
+    $null = $methods.Add([ordered]@{ kind = 'local-proxy'; label = 'Local reverse proxy'; url = "$($proto)://$hn$path"; browsable = $enabled; note = 'Resolved by your local DNS.' })
+  }
+  $direct = $null; $container = $null
+  if ($tType -eq 'docker' -and $tHost) {
+    $found = Find-BackendContainer $Containers $tHost
+    if ($found) { $container = $found.container }
+    if ($container -and -not [bool](Get-ResolverProp $container 'privateService' $false)) {
+      $bind = @(@(Get-ResolverProp $container 'published' @()) | Where-Object { [int]$_.port -eq $tPort -and $_.proto -eq 'tcp' -and [int]$_.hostPort -gt 0 } | Select-Object -First 1)
+      if ($bind.Count) {
+        $ip = [string]$bind[0].hostIp
+        $all = $ip -in @('', '0.0.0.0', '::')
+        $browserHost = $(if ($all -or $ip -match '^127\.') { 'localhost' } else { $ip })
+        $direct = [ordered]@{ kind = 'direct'; label = $(if ($all) { 'This PC and the local network' } elseif ($ip -match '^127\.') { 'This PC only' } else { "This PC ($ip)" }); url = "$($proto)://$($browserHost):$($bind[0].hostPort)$path"; browsable = $true
+          note = $(if ($all) { "Docker publishes port $($bind[0].hostPort) on every network interface: other devices use this PC's address with port $($bind[0].hostPort) if Windows Firewall allows it." } elseif ($ip -match '^127\.') { "Docker publishes port $($bind[0].hostPort) on loopback only: other devices cannot use it." } else { "Docker publishes port $($bind[0].hostPort) on $ip only." }) }
+      }
+    }
+  } elseif ($tType -eq 'host' -and $tPort -gt 0) {
+    $direct = [ordered]@{ kind = 'direct'; label = 'This PC'; url = "$($proto)://localhost:$tPort$path"; browsable = $true; note = 'The app runs on Windows; Traefik reaches it as host.docker.internal.' }
+  } elseif ($tType -eq 'lan' -and $tHost -and $tPort -gt 0) {
+    $hostPart = $(if ($tHost.Contains(':') -and -not $tHost.StartsWith('[')) { "[$tHost]" } else { $tHost })
+    $direct = [ordered]@{ kind = 'direct'; label = 'Device on your network'; url = "$($proto)://$($hostPart):$tPort$path"; browsable = $true; note = 'Reachable from devices on the same network.' }
+  }
+  if ($direct) { $null = $methods.Add($direct) }
+  if ($tHost -and $tPort -gt 0) {
+    $nets = @()
+    if ($container) { $nets = @(@(Get-ResolverProp $container 'networks' @()) | ForEach-Object { [string]$_.name } | Where-Object { $_ }) }
+    $dNote = $(if ($tType -eq 'docker') { 'Resolves only inside Docker networks: Traefik uses it; your browser cannot.' } elseif ($tType -eq 'host') { 'host.docker.internal is this PC as seen from inside Docker.' } else { 'The address Traefik forwards to.' })
+    if ($tType -eq 'docker' -and -not $container -and $InventoryAvailable) { $dNote += ' No container with this name or alias was found.' }
+    $null = $methods.Add([ordered]@{ kind = 'docker'; label = $(if ($tType -eq 'docker') { 'Docker backend' } else { 'Traefik backend' }); url = "$($proto)://$($tHost):$tPort"; browsable = $false; note = $dNote; networks = $nets })
+  }
+  $state = $(if (-not $container) { '' } else { [string](Get-ResolverProp $container 'state' '') })
+  $noDirect = ''
+  if (-not $direct -and $tType -eq 'docker') {
+    if ($container) { $noDirect = 'No host port is published for this container port: it is reachable through Traefik only.' }
+    elseif (-not $InventoryAvailable) { $noDirect = 'Docker is not answering, so published ports are unknown.' }
+  }
+  return [ordered]@{ service = [string](Get-ResolverProp $Service 'name' ''); methods = @($methods); containerState = $state; noDirectReason = $noDirect }
+}
+
 Export-ModuleMember -Function Get-HostAdapter, Split-BackendAddress, Test-LoopbackHost, Find-BackendContainer, Find-PublishedPortOwner, Get-ContainerRoute,
-  Resolve-BackendAddress, Get-BackendEnvironment, New-BackendCandidate
+  Resolve-BackendAddress, Get-BackendEnvironment, New-BackendCandidate, Get-ServiceConnectionMethods

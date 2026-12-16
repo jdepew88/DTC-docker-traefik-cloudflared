@@ -4,6 +4,7 @@
   "id": "openldap",
   "name": "OpenLDAP",
   "category": "authentication",
+  "section": "identity",
   "group": "B",
   "description": "Full OpenLDAP directory server (slapd) for apps that need standard LDAP schemas. No web interface; reachable only on its private network and, if you choose, on this PC.",
   "maintainer": "intechcore (container), OpenLDAP Foundation and Symas (server)",
@@ -160,6 +161,10 @@
   "resources": {
     "memoryMB": 40,
     "diskMB": 120
+  },
+  "download": {
+    "compressedMB": 39,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
   },
   "testStatus": {
     "static": "passed",

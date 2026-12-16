@@ -1,0 +1,148 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "radarr",
+  "name": "Radarr",
+  "category": "downloading",
+  "section": "downloading",
+  "description": "Film collection manager: finds, downloads (through your download clients), renames and upgrades films.",
+  "maintainer": "Servarr team (image: LinuxServer.io)",
+  "license": "GPL-3.0",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/linuxserver/docker-radarr"
+  },
+  "docs": [
+    {
+      "title": "LinuxServer.io documentation",
+      "url": "https://docs.linuxserver.io/images/docker-radarr/"
+    },
+    {
+      "title": "Radarr wiki",
+      "url": "https://wiki.servarr.com/radarr"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "untested",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "website": "https://wiki.servarr.com/radarr",
+  "installable": true,
+  "identifiedBy": [
+    "lscr.io/linuxserver/radarr",
+    "linuxserver/radarr",
+    "ghcr.io/linuxserver/radarr"
+  ],
+  "services": {
+    "app": {
+      "image": "lscr.io/linuxserver/radarr:7.0.3.10918-ls328@sha256:044788f5508b7f67a3e0368cdd142c77c4d4cd5aec2efaba53e1a68b6b6231e7",
+      "role": "app",
+      "ports": [
+        {
+          "container": 7878,
+          "protocol": "http",
+          "primary": true
+        }
+      ],
+      "environment": {
+        "PUID": "{{input:puid}}",
+        "PGID": "{{input:pgid}}",
+        "TZ": "{{timezone}}"
+      },
+      "volumes": [
+        {
+          "name": "config",
+          "target": "/config",
+          "kind": "volume",
+          "description": "Application settings and database."
+        },
+        {
+          "name": "data",
+          "target": "/data",
+          "kind": "volume",
+          "description": "Shared data folder: downloads and your library (data/media).",
+          "input": "dataFolder"
+        }
+      ]
+    }
+  },
+  "inputs": [
+    {
+      "id": "puid",
+      "type": "text",
+      "label": "User ID inside the container (PUID)",
+      "default": "1000",
+      "pattern": "^[0-9]{1,6}$",
+      "help": "LinuxServer.io convention. On Docker Desktop, Windows folders ignore Linux ownership, so the default is right unless the files live on a Linux share."
+    },
+    {
+      "id": "pgid",
+      "type": "text",
+      "label": "Group ID inside the container (PGID)",
+      "default": "1000",
+      "pattern": "^[0-9]{1,6}$"
+    },
+    {
+      "id": "dataFolder",
+      "type": "folder",
+      "label": "Shared media and downloads folder (optional)",
+      "required": false,
+      "help": "One folder that holds both downloads/ and your library folders (e.g. D:\\Data with D:\\Data\\downloads and D:\\Data\\media). Use the same folder in every download and media app so their paths match. Empty = a Docker volume of this app only."
+    }
+  ],
+  "privileges": [],
+  "dependencies": [],
+  "security": [
+    "First start asks you to create the login: do it before publishing.",
+    "Indexer, download client and API keys are stored in its /config."
+  ],
+  "authentication": {
+    "forwardAuth": "caution",
+    "native": [
+      "forms",
+      "basic",
+      "external"
+    ],
+    "notes": [
+      "Set Authentication to \"External\" only when it is behind authentik; other apps call its API with the API key (exclude /api from ForwardAuth)."
+    ]
+  },
+  "limitations": [
+    "Hardlinks and instant moves work only when downloads and the library are in the same mounted folder (the shared data folder); Windows folders shared into Docker Desktop do not support hardlinks, so imports are copied there.",
+    "Other apps on the same PC connect to it through DTC's proxy network by container name, or through its local port.",
+    "LinuxServer.io image: PUID/PGID choose the user inside the container; settings in /config stay in a Docker volume (reliable permissions and locking on Docker Desktop). Docker Mods are not enabled."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Settings live in the volumes; an update changes only the pinned image."
+  },
+  "web": {
+    "service": "app",
+    "path": "/",
+    "localPort": 7878
+  },
+  "exposure": {
+    "default": "local"
+  },
+  "resources": {
+    "memoryMB": 300,
+    "diskMB": 432
+  },
+  "download": {
+    "compressedMB": 93,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "passed",
+    "live": "passed",
+    "date": "2026-11-28",
+    "notes": "Installed in isolation on a disposable deployment: plan, health, its own API or log, network isolation, modular stack on disk, stop/start, Traefik file route, backup and restore, removal with data (2026-11-28)."
+  },
+  "alternatives": []
+}

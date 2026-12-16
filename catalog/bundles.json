@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "note": "Bundles only reference catalog entries by id. Choosing a bundle shows its combined plan; every selected application is then installed through its own reviewed plan and approval. Apps marked optional start deselected.",
+  "bundles": [
+    {
+      "id": "essential-homelab",
+      "name": "Essential HomeLab",
+      "description": "A start page, uptime monitoring, log viewing and update notices for a new HomeLab.",
+      "apps": [ { "id": "homepage" }, { "id": "uptime-kuma" }, { "id": "dozzle" }, { "id": "whats-up-docker" }, { "id": "vaultwarden", "optional": true } ]
+    },
+    {
+      "id": "media-server",
+      "name": "Media Server",
+      "description": "Stream your own films, series, music and audiobooks.",
+      "apps": [ { "id": "jellyfin" }, { "id": "navidrome", "optional": true }, { "id": "audiobookshelf", "optional": true }, { "id": "plex", "optional": true } ]
+    },
+    {
+      "id": "media-acquisition",
+      "name": "Downloading and Media Acquisition",
+      "description": "Indexers, download clients and the apps that file films and series into your library, sharing one data folder.",
+      "apps": [ { "id": "prowlarr" }, { "id": "sonarr" }, { "id": "radarr" }, { "id": "sabnzbd" }, { "id": "deluge-vpn", "optional": true }, { "id": "qbittorrent", "optional": true }, { "id": "seerr", "optional": true } ]
+    },
+    {
+      "id": "personal-cloud",
+      "name": "Personal Cloud",
+      "description": "Files, photos, documents and passwords on your own hardware.",
+      "apps": [ { "id": "nextcloud" }, { "id": "immich" }, { "id": "paperless-ngx", "optional": true }, { "id": "vaultwarden" }, { "id": "syncthing", "optional": true } ]
+    },
+    {
+      "id": "development",
+      "name": "Development Environment",
+      "description": "Source hosting, a browser IDE, automation and everyday developer tools.",
+      "apps": [ { "id": "gitea" }, { "id": "code-server" }, { "id": "n8n", "optional": true }, { "id": "it-tools" } ]
+    },
+    {
+      "id": "smart-home",
+      "name": "Smart Home",
+      "description": "Home automation and household organisation. Read Home Assistant's Docker Desktop limitations first.",
+      "apps": [ { "id": "home-assistant" }, { "id": "mealie", "optional": true }, { "id": "grocy", "optional": true } ]
+    },
+    {
+      "id": "remote-access",
+      "name": "Remote Access",
+      "description": "Reach your desktops and services from elsewhere.",
+      "apps": [ { "id": "apache-guacamole" }, { "id": "rustdesk", "optional": true }, { "id": "tailscale", "optional": true } ]
+    },
+    {
+      "id": "monitoring-admin",
+      "name": "Monitoring and Administration",
+      "description": "Container management, monitoring and intrusion detection. Portainer and Arcane are alternatives: choose one, both or neither.",
+      "apps": [ { "id": "portainer", "optional": true }, { "id": "arcane", "optional": true }, { "id": "uptime-kuma" }, { "id": "dozzle" }, { "id": "crowdsec", "optional": true } ]
+    }
+  ]
+}

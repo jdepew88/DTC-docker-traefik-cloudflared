@@ -4,6 +4,7 @@
   "id": "uptime-kuma",
   "name": "Uptime Kuma",
   "category": "monitoring",
+  "section": "infrastructure",
   "description": "Self-hosted monitoring: checks websites, ports and services and notifies you when they go down; status pages included.",
   "maintainer": "Louis Lam and contributors (louislam/uptime-kuma)",
   "license": "MIT",
@@ -90,6 +91,10 @@
   "resources": {
     "memoryMB": 200,
     "diskMB": 600
+  },
+  "download": {
+    "compressedMB": 574,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
   },
   "testStatus": {
     "static": "passed",

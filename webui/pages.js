@@ -14,70 +14,7 @@
   const notInstalled = (ctx, what) => h('div', { class: 'callout warn' }, h('p', null, `${what} is available after the installation. `), h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => ctx.navigate('setup') }, 'Go to the setup journey')));
   const cfReady = (s) => !!(s && s.cloudflare.tokenStored && s.cloudflare.tokenReadable && s.cloudflare.accountId && s.cloudflare.tunnelId);
 
-  // --- Overview ----------------------------------------------------------------------------------------------------------
-  P.overview = async (main, ctx) => {
-    const s = ctx.state;
-    fill(main, head('Operate', 'Overview', 'The health of this deployment and how requests reach your apps.'), h('p', { class: 'muted' }, 'Loading…'));
-    const o = s.overview = await api('GET', '/api/overview');
-    if (!o.installed) { fill(main, head('Operate', 'Overview', ''), notInstalled(ctx, 'The overview')); return; }
-    const st = o.status; const c = {}; arr(st.stack.Containers).forEach((x) => { c[x.Role] = x; });
-    const roles = o.mode === 'tunnel' ? ['traefik', 'socket-proxy', 'cloudflared'] : ['traefik', 'socket-proxy'];
-    const running = roles.filter((r) => c[r] && c[r].State === 'running').length;
-    const healthy = running === roles.length && st.stack.TraefikApi && !o.warnings.length;
-    const tunnelState = !o.tunnel ? 'neutral' : o.tunnel.status === 'healthy' || o.tunnel.connections > 0 ? 'ok' : 'err';
-    const cstate = (r) => (!c[r] ? 'neutral' : c[r].State === 'running' ? (c[r].Health && c[r].Health !== 'healthy' ? 'warn' : 'ok') : 'err');
-    const tile = (label, ic, value, sub, st2) => h('div', { class: 'tile' }, h('span', { class: 'tile-label' }, icon(ic), label, st2 ? h('span', { class: `dot ${st2}` }) : null), h('span', { class: 'tile-value' }, value), sub ? h('span', { class: 'tile-sub' }, sub) : null);
-    const dash = o.dashboard || {};
-    const nodes = o.mode === 'tunnel'
-      ? [{ title: 'Visitor', sub: 'browser', icon: 'user' }, { title: 'Cloudflare', sub: arr(o.domains).map((d) => d.name).join(', ') || 'edge', icon: 'cloud', state: 'neutral' },
-        { title: 'Tunnel', sub: o.tunnel ? `${o.tunnel.name}: ${o.tunnel.status}` : 'not checked', icon: 'tunnel', state: tunnelState },
-        { title: 'cloudflared', sub: c.cloudflared ? c.cloudflared.State : 'missing', icon: 'box', state: cstate('cloudflared') },
-        { title: 'Traefik', sub: `127.0.0.1:${st.instance.httpPort}`, icon: 'route', state: st.stack.TraefikApi ? 'ok' : cstate('traefik') === 'ok' ? 'warn' : 'err' },
-        { title: 'Your apps', sub: `${o.services.enabled} enabled`, icon: 'server' }]
-      : [{ title: 'Browser', sub: 'this PC', icon: 'monitor' }, { title: 'Traefik', sub: `127.0.0.1:${st.instance.httpPort}`, icon: 'route', state: st.stack.TraefikApi ? 'ok' : 'err' }, { title: 'Your apps', sub: `${o.services.enabled} enabled`, icon: 'server' }];
-    const links = o.mode === 'tunnel' ? [{ label: 'HTTPS' }, { label: 'tunnel', state: tunnelState === 'ok' ? 'ok' : tunnelState === 'err' ? 'err' : '' }, { label: '' }, { label: 'http :80' }, { label: 'by hostname' }] : [{ label: 'http' }, { label: 'by hostname' }];
-    const actions = [];
-    if (o.mode === 'tunnel' && !dash.enabled && cfReady(s.setup || st)) actions.push(['Publish the Traefik dashboard to test the whole path', 'dashboard']);
-    if (o.services.total === 0) actions.push(['Add your first service', 'services']);
-    if (o.upgrade && o.upgrade.state === 'available') actions.push([`Newer application files are available (${o.upgrade.installedVersion} → ${o.upgrade.sourceVersion}): preview the upgrade`, 'upgrade']);
-    if (!s.verify) actions.push(['Run the end-to-end verification', 'verify']);
-    const verifyBox = h('div', { id: 'overview-verify' }, s.verify ? window.TPMPages.renderVerification(ctx, s.verify) : null);
-    // The diagram and the container-manager link load after the page: the overview never waits for them.
-    const miniHost = h('div', { class: 'xp-mini' }, U.topology(nodes, links));
-    const managerHost = h('span', { class: 'manager-link' });
-    if (P.explorerMini) P.explorerMini(miniHost, ctx).then((m) => { const cm = m && arr(m.containerManagers)[0]; if (cm && managerHost.isConnected) fill(managerHost, h('a', { class: 'btn', href: cm.url, target: '_blank', rel: 'noopener noreferrer' }, icon('box'), `Open ${cm.kind === 'portainer' ? 'Portainer' : cm.kind === 'arcane' ? 'Arcane' : cm.kind}`)); });
-    fill(main,
-      head('Operate', 'Overview', null, h('button', { type: 'button', class: 'btn', onclick: (e) => withBusy(e.currentTarget, () => P.overview(main, ctx)) }, icon('refresh'), 'Refresh')),
-      h('div', { class: 'tiles' },
-        tile('Deployment', 'pulse', healthy ? 'Healthy' : 'Needs attention', o.mode === 'tunnel' ? 'Cloudflare Tunnel' : 'Local only', healthy ? 'ok' : 'warn'),
-        tile('Containers', 'box', `${running} of ${roles.length} running`, roles.map((r) => (c[r] ? c[r].Name : r)).join(', '), running === roles.length ? 'ok' : 'err'),
-        o.mode === 'tunnel' ? tile('Tunnel', 'tunnel', o.tunnel ? o.tunnel.status : 'Not checked', o.tunnel ? `${o.tunnel.connections} connection(s) · ${o.tunnel.name}` : 'Connect Cloudflare to check', tunnelState) : null,
-        tile('Authorized domains', 'globe', arr(o.domains).map((d) => d.name).join(', ') || 'None', o.mode === 'tunnel' ? 'Services publish only under these' : 'Not needed locally'),
-        tile('Traefik dashboard', 'gauge', dash.enabled ? 'Public + local' : 'Local', dash.enabled ? dash.publicUrl : dash.localUrl, dash.enabled ? 'ok' : null),
-        tile('Services', 'list', `${o.services.published} published`, `${o.services.enabled} enabled of ${o.services.total}`)),
-      h('div', { class: 'quick-actions', role: 'group', 'aria-label': 'Quick actions' },
-        h('a', { class: 'btn primary', href: '#explorer' }, icon('network'), 'View infrastructure'),
-        h('a', { class: 'btn', href: '#catalog' }, icon('plus'), 'Add application'),
-        h('a', { class: 'btn', href: '#discover' }, icon('globe'), 'Publish service'),
-        h('a', { class: 'btn', href: dash.localUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('gauge'), 'Open Traefik dashboard'),
-        managerHost,
-        h('button', { type: 'button', class: 'btn', onclick: (e) => verify(e.currentTarget) }, icon('pulse'), 'Check health')),
-      h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', null, 'Request flow'), help('reverse-proxy', 'Reverse proxy'), h('span', { class: 'grow' }),
-        dash.enabled ? ext(dash.publicUrl, 'Public dashboard') : null, h('a', { href: '#explorer' }, 'Explore')), miniHost),
-      o.warnings.length || actions.length ? h('section', { class: 'card' }, h('h2', null, 'Needs attention'),
-        h('ul', { class: 'checks' }, o.warnings.map((w) => checkItem('warn', w)), actions.map(([text, target]) => h('li', null, h('span', { class: 'ci neutral' }, icon('chevron')),
-          h('span', null, h('a', { href: target === 'verify' || target === 'upgrade' ? '#overview' : `#${target}`,
-            onclick: target === 'verify' ? (e) => { e.preventDefault(); verify(e.currentTarget); } : target === 'upgrade' ? (e) => { e.preventDefault(); window.TPMPages.previewUpgrade(ctx, o.path, null); } : null }, text)))))) : null,
-      h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', null, 'Verification'), h('span', { class: 'grow' }),
-        h('button', { type: 'button', class: 'btn small', onclick: (e) => verify(e.currentTarget) }, icon('pulse'), 'Verify now')),
-        h('p', { class: 'muted small' }, 'Checks each component on its own: containers, tunnel, local dashboard, routing, DNS and Access.'), verifyBox),
-      h('section', { class: 'card' }, h('h2', null, 'Recent changes'), o.recent.length ? h('ul', { class: 'checks' }, o.recent.map((line) => {
-        const m = /^(\S+)\s+(\S+)\s*(.*)$/.exec(line) || [line, '', line, ''];
-        return h('li', null, h('span', { class: 'ci neutral' }, icon('clock')), h('span', null, h('strong', null, m[2]), h('span', { class: 'msg' }, m[3]), h('span', { class: 'why' }, m[1].replace('T', ' '))));
-      })) : h('p', { class: 'muted' }, 'No changes recorded yet.')),
-      technical([JSON.stringify(o, null, 2)], 'Raw overview data', 'expert'));
-    async function verify(btn) { await withBusy(btn, async () => { await window.TPMPages.runVerify(ctx); fill($('#overview-verify'), window.TPMPages.renderVerification(ctx, s.verify)); }); }
-  };
+  // The Overview (with the Infrastructure Explorer) lives in webui\overview.js.
 
   // --- Services ------------------------------------------------------------------------------------------------------------
   const KINDS = {
@@ -86,49 +23,225 @@
     lan: ['Another device', 'server', 'A NAS, router, camera or another computer on your network.'],
     other: ['Container on another network', 'route', 'Reached through routing by IP address (Advanced).'],
   };
+  // Publication modes (the Services page manages routing and publication; Identity & Access manages authentik).
+  const PUBLICATION = {
+    public: ['Public — Cloudflare Tunnel', 'globe'],
+    access: ['Public — Cloudflare Tunnel + Access', 'lock'],
+    local: ['Local only', 'monitor'],
+  };
+  const svcAuthentik = (sv) => !!(sv.auth && sv.auth.provider === 'authentik');
+  // Who is asked to sign in before the app: one indicator per layer, never a bare "unprotected".
+  function svcSignIn(v) {
+    const sv = v.service; const ak = svcAuthentik(sv);
+    if (v.exposure === 'local') return ak ? [plainChip('authentik sign-in', 'ok')] : [plainChip('This network only', 'neutral')];
+    const out = [];
+    if (v.exposure === 'access') out.push(plainChip('Cloudflare Access', 'info'));
+    if (ak) out.push(plainChip('authentik sign-in', 'ok'));
+    if (!out.length) out.push(h('span', { class: 'chip warn', title: 'No sign-in in front of the app: only the app\'s own login (if it has one) protects it.' }, 'App login only'));
+    return out;
+  }
+  // Route configuration only: "Route loaded" means Traefik accepted it, not that the backend answers (Milestone 4).
+  function svcRouteChip(v) {
+    const sv = v.service;
+    return !sv.enabled ? plainChip('Routing off') : v.router === 'enabled' ? h('span', { class: 'chip info', title: 'Traefik accepted this route. Whether the backend answers is checked separately.' }, 'Route loaded')
+      : v.router === 'unknown' ? plainChip('Route status unknown') : plainChip(v.router === 'not loaded' ? 'Route not loaded' : v.router, 'err');
+  }
+  // Reachability from the last request-path check of this session: backend, through Traefik on this PC, public.
+  // Nothing is shown as reachable before a real check.
+  const REACH_TONE = { verified: 'ok', failed: 'err', warning: 'warn', auth: 'warn', stopped: 'neutral', unchecked: 'neutral', unused: 'neutral' };
+  function svcReach(v, r, compact) {
+    const lines = L.serviceReachability(v, r);
+    if (compact) return h('span', { class: 'svc-reach-inline small', 'data-reach': v.service.name }, lines.map((x, i) => [i ? ' · ' : '', h('span', { class: `reach ${REACH_TONE[x.state]}` }, `${x.label}: ${x.text}`)]));
+    return h('ul', { class: 'svc-reach plain small', 'data-reach': v.service.name }, lines.map((x) => h('li', { class: `reach ${REACH_TONE[x.state]}`, 'data-check': x.id, 'data-state': x.state, title: x.detail || null },
+      h('span', { class: `dot ${REACH_TONE[x.state]}`, 'aria-hidden': 'true' }), ` ${x.label}: ${x.text}`)));
+  }
+  const svcOpenUrl = (sv) => (sv.enabled && sv.cloudflare.publish && arr(sv.hostnames).length ? `https://${sv.hostnames[0]}${sv.pathPrefix || ''}` : '');
+
+  // One connection method: what it is, the endpoint on one line with copy (and open where a browser can use it).
+  function connectionLine(m, svName) {
+    return h('li', { class: `conn conn-${m.kind}` },
+      h('div', { class: 'conn-head' }, h('span', { class: 'conn-label' }, m.label), arr(m.networks).length ? h('span', { class: 'small muted' }, `network: ${arr(m.networks).join(', ')}`) : null),
+      h('div', { class: 'conn-value' }, U.endpoint(m.url), U.copyButton(m.url, `${m.label} address of ${svName}`, { compact: true }),
+        m.browsable ? h('a', { class: 'btn small ghost icon-only', href: m.url, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Open ${m.url} in a new tab`, title: 'Open in a new tab' }, icon('external')) : null),
+      m.note ? h('div', { class: 'small muted' }, m.note) : null);
+  }
+  // Fallback while (or when) Docker facts are unavailable: what the registry itself says.
+  function basicConnections(sv, v) {
+    const out = [];
+    if (sv.cloudflare.publish) arr(sv.hostnames).forEach((hn) => out.push({ kind: 'public', label: 'Public (Cloudflare Tunnel)', url: `https://${hn}${sv.pathPrefix || ''}`, browsable: !!sv.enabled, note: sv.cloudflare.access ? 'Cloudflare Access asks visitors to sign in first.' : 'Through your Cloudflare Tunnel.' }));
+    out.push({ kind: 'docker', label: sv.target.type === 'docker' ? 'Docker backend' : 'Traefik backend', url: v.url, browsable: false, note: sv.target.type === 'docker' ? 'Resolves only inside Docker networks: Traefik uses it; your browser cannot.' : 'The address Traefik forwards to.' });
+    return out;
+  }
+
   P.services = async (main, ctx) => {
     const s = ctx.state;
     if (!s.setup) await ctx.refresh();
-    if (!s.setup.installed) { fill(main, head('Operate', 'Services', ''), notInstalled(ctx, 'Adding services')); return; }
+    if (!s.setup.installed) { fill(main, head('Manage', 'Published Services', ''), notInstalled(ctx, 'Adding services')); return; }
     const data = await api('GET', '/api/services');
     s.services = arr(data.services); s.middlewares = arr(data.middlewares);
     s.zones = [];
     if (s.status.cloudflare.tokenStored && s.status.cloudflare.accountId) { try { s.zones = arr((await api('GET', '/api/cloudflare/zones')).zones).filter((z) => z.status !== 'deleted'); } catch (e) { s.zones = []; } }
     const formHost = h('div', { id: 'service-form-host' });
-    const rows = s.services.map((v) => {
-      const sv = v.service;
-      const hosts = arr(sv.hostnames).map((hn) => h('div', null, sv.cloudflare.publish ? ext(`https://${hn}${sv.pathPrefix || ''}`, hn + (sv.pathPrefix || '')) : hn + (sv.pathPrefix || '')));
-      const signedIn = sv.auth && sv.auth.provider === 'authentik';
-      const exposure = [v.exposure === 'access' ? plainChip('Access login', 'ok') : v.exposure === 'public' ? plainChip('Public', signedIn ? 'neutral' : 'warn') : plainChip('Local only'),
-        signedIn ? h('a', { href: '#identity', class: 'chip-link', title: 'Protected by authentik sign-in (Identity & Access)' }, plainChip('authentik sign-in', 'ok')) : null];
-      const router = !sv.enabled ? plainChip('Disabled') : v.router === 'enabled' ? chip('healthy', 'Routed') : v.router === 'unknown' ? plainChip('Unknown') : plainChip(v.router, 'err');
-      return h('tr', null,
-        h('td', null, h('strong', null, sv.displayName || sv.name), U.gateSpan('intermediate', h('div', { class: 'sub mono' }, sv.name)), sv.description ? h('div', { class: 'sub' }, sv.description) : null),
-        h('td', null, hosts),
-        h('td', null, h('span', { class: 'mono' }, v.url), h('div', { class: 'sub' }, KINDS[sv.target.type] ? KINDS[sv.target.type][0] : sv.target.type)),
-        h('td', null, exposure), h('td', null, router),
-        h('td', { class: 'actions-cell' },
-          h('button', { type: 'button', class: 'btn small', 'aria-label': `Check health of ${sv.name}`, onclick: () => { const hh = $('#health-host'); if (hh && P.serviceHealth) { P.serviceHealth(hh, sv.name); hh.scrollIntoView({ block: 'nearest' }); } } }, icon('pulse'), 'Health'),
-          h('button', { type: 'button', class: 'btn small', onclick: () => openForm(ctx, v), 'aria-label': `Edit ${sv.name}` }, 'Edit'),
-          h('button', { type: 'button', class: 'btn small', 'aria-label': `${sv.enabled ? 'Disable' : 'Enable'} ${sv.name}`, onclick: (e) => ctx.startPlan({ op: sv.enabled ? 'disable' : 'enable', name: sv.name, cloudflare: { automate: cfReady(s.setup), cleanup: false } }, e.currentTarget) }, sv.enabled ? 'Disable' : 'Enable'),
-          h('button', { type: 'button', class: 'btn small danger-outline', 'aria-label': `Remove ${sv.name}`, onclick: (e) => ctx.startPlan({ op: 'remove', name: sv.name, cloudflare: { automate: cfReady(s.setup), cleanup: true } }, e.currentTarget) }, 'Remove')));
+    const conns = { loaded: false, failed: false, byName: {} };
+    const detailHosts = {};
+    s.svcReach = s.svcReach || {};
+    const showReach = (name) => {
+      const v = s.services.find((x) => x.service.name === name); if (!v) return;
+      [...document.querySelectorAll('[data-reach]')].filter((el) => el.dataset.reach === name)
+        .forEach((el) => el.replaceWith(svcReach(v, s.svcReach[name], el.classList.contains('svc-reach-inline'))));
+    };
+    const onResult = (name) => (r) => { if (r) { s.svcReach[name] = r; showReach(name); } };
+    const health = (sv) => { const hh = $('#health-host'); if (hh && P.serviceHealth) { P.serviceHealth(hh, sv.name, { onResult: onResult(sv.name) }); hh.scrollIntoView({ block: 'nearest' }); } };
+    // Check every enabled service in turn (from this PC; the public URL is checked per service on request).
+    const checkAll = (btn) => withBusy(btn, async () => {
+      for (const v of s.services.filter((x) => x.service.enabled)) {
+        try { onResult(v.service.name)(await api('POST', '/api/services/health', { name: v.service.name })); } catch (e) { /* each service can be checked on its own */ }
+      }
+      toast('Checked every enabled service from this PC.');
     });
+    const toggleRouting = (sv, btn) => ctx.startPlan({ op: sv.enabled ? 'disable' : 'enable', name: sv.name, cloudflare: { automate: cfReady(s.setup), cleanup: false } }, btn);
+    const removeSvc = (sv, btn) => ctx.startPlan({ op: 'remove', name: sv.name, cloudflare: { automate: cfReady(s.setup), cleanup: true } }, btn);
+
+    function renderDetail(v) {
+      const sv = v.service; const host = detailHosts[sv.name]; if (!host) return;
+      const c = conns.byName[sv.name];
+      const methods = c ? arr(c.methods) : basicConnections(sv, v);
+      const ak = svcAuthentik(sv);
+      const pub = PUBLICATION[v.exposure] || PUBLICATION.local;
+      fill(host,
+        h('div', { class: 'svc-detail-grid' },
+          h('section', { class: 'svc-detail-block', 'aria-label': `Ways to reach ${sv.displayName || sv.name}` },
+            h('h3', null, 'Connection methods'),
+            h('ul', { class: 'conn-list' }, methods.map((m) => connectionLine(m, sv.displayName || sv.name))),
+            !conns.loaded ? h('p', { class: 'small muted' }, 'Checking Docker for published ports…') : conns.failed ? h('p', { class: 'small muted' }, 'Docker facts are unavailable; only the configured addresses are shown.')
+              : c && c.noDirectReason ? h('p', { class: 'small muted' }, c.noDirectReason) : null),
+          h('section', { class: 'svc-detail-block' },
+            h('h3', null, 'Publication'),
+            h('p', { class: 'svc-pub' }, icon(pub[1]), h('strong', null, pub[0])),
+            h('p', { class: 'small muted' }, v.exposure === 'local' ? 'Not published through Cloudflare. Direct and LAN access to the app are unchanged.'
+              : v.exposure === 'access' ? (ak ? 'Layered: Cloudflare Access asks for a login before authentik.' : 'Cloudflare Access asks visitors to sign in before the app.')
+                : 'Published through your Cloudflare Tunnel without a Cloudflare Access login.'),
+            h('p', { class: 'small' }, 'Traefik routing: ', h('strong', null, sv.enabled ? 'on' : 'off'), ' · ', svcRouteChip(v)),
+            sv.target.type ? h('p', { class: 'small muted' }, KINDS[sv.target.type] ? KINDS[sv.target.type][0] : sv.target.type) : null),
+          gate('advanced', h('section', { class: 'svc-detail-block svc-traefik-info' },
+            h('h3', null, 'Traefik configuration'),
+            U.kv([
+              ['Router', v.routerDetail ? `${v.routerDetail.name} (${v.routerDetail.status})` : `svc-${sv.name}@file (${v.router})`],
+              ['Rule', v.routerDetail ? v.routerDetail.rule : v.rule || ''],
+              ['Entry points', v.routerDetail ? arr(v.routerDetail.entryPoints).join(', ') : ''],
+              ['Middlewares, in order', (v.routerDetail ? arr(v.routerDetail.middlewares) : arr(sv.middlewares)).join(' → ') || 'none'],
+              ['Traefik service → backend', `${v.routerDetail ? v.routerDetail.service : `svc-${sv.name}`} → ${v.url}`],
+            ].filter(([, x]) => x !== '')),
+            h('p', { class: 'small' }, h('a', { href: `#routing/${encodeURIComponent(sv.name)}` }, 'Full routing path and diagnosis')))),
+          h('section', { class: 'svc-detail-block svc-signin-info' },
+            h('h3', null, 'Sign-in'),
+            h('p', null, svcSignIn(v)),
+            h('p', { class: 'small muted' }, 'Configure Authentik authentication and application permissions from the Identity & Access page.'),
+            h('a', { class: 'btn small', href: `#identity/apps/${encodeURIComponent(sv.name)}` }, icon('lock'), 'Go to Identity & Access'))),
+        h('div', { class: 'actions svc-detail-actions' },
+          h('button', { type: 'button', class: 'btn small', onclick: () => openForm(ctx, v) }, icon('edit'), 'Edit settings'),
+          h('button', { type: 'button', class: 'btn small', onclick: () => health(sv) }, icon('pulse'), 'Check health'),
+          h('button', { type: 'button', class: 'btn small', onclick: (e) => toggleRouting(sv, e.currentTarget) }, sv.enabled ? 'Turn routing off' : 'Turn routing on'),
+          h('button', { type: 'button', class: 'btn small danger-outline', onclick: (e) => removeSvc(sv, e.currentTarget) }, 'Remove…')));
+    }
+    function setDetail(sv, open) {
+      const row = document.getElementById(`svc-detail-${sv.name}`); const btns = $$(`[aria-controls="svc-detail-${sv.name}"]`);
+      if (!row) return;
+      row.hidden = !open; btns.forEach((b) => b.setAttribute('aria-expanded', String(open)));
+      const r = document.getElementById(`svc-row-${sv.name}`); if (r) r.classList.toggle('expanded', open);
+      if (open) { const v = s.services.find((x) => x.service.name === sv.name); renderDetail(v); }
+    }
+    const isOpen = (sv) => { const row = document.getElementById(`svc-detail-${sv.name}`); return row && !row.hidden; };
+
+    const rows = s.services.map((v) => {
+      const sv = v.service; const label = sv.displayName || sv.name;
+      const pathSuffix = sv.pathPrefix || '';
+      const hostList = arr(sv.hostnames).map((hn) => h('div', { class: 'svc-host-line' }, U.endpoint(hn + pathSuffix, { href: sv.cloudflare.publish && sv.enabled ? `https://${hn}${pathSuffix}` : null })));
+      const pub = PUBLICATION[v.exposure] || PUBLICATION.local;
+      const pubChip = h('span', { class: `chip ${v.exposure === 'local' ? 'neutral' : 'info'} pub-chip`, title: pub[0] }, v.exposure === 'local' ? 'Local only' : v.exposure === 'access' ? 'Tunnel + Access' : 'Tunnel');
+      const openUrl = svcOpenUrl(sv);
+      const detailsBtn = (cls) => h('button', { type: 'button', class: `btn small ${cls}`, 'aria-expanded': 'false', 'aria-controls': `svc-detail-${sv.name}`, 'aria-label': `Details of ${label}`, onclick: () => setDetail(sv, !isOpen(sv)) }, icon('chevron-down'), h('span', null, 'Details'));
+      const menu = U.menuButton(`More actions for ${label}`, [
+        { label: 'Details and connections', icon: 'info', onSelect: () => { setDetail(sv, true); const r = document.getElementById(`svc-detail-${sv.name}`); if (r) r.scrollIntoView({ block: 'nearest' }); } },
+        { label: 'Edit', icon: 'edit', cls: 'menu-narrow', onSelect: () => openForm(ctx, v) },
+        { label: 'Check health', icon: 'pulse', onSelect: () => health(sv) },
+        { label: sv.enabled ? 'Disable (turn routing off)' : 'Enable (turn routing on)', icon: sv.enabled ? 'pause' : 'play', onSelect: (e, btn) => toggleRouting(sv, btn) },
+        { label: 'Remove…', icon: 'x', danger: true, onSelect: (e, btn) => removeSvc(sv, btn) },
+      ]);
+      const row = h('tr', { class: 'svc-row', id: `svc-row-${sv.name}`, 'data-service': sv.name },
+        h('td', { class: 'svc-name' },
+          h('div', { class: 'svc-title' }, h('strong', null, label), U.gateSpan('intermediate', h('span', { class: 'sub mono svc-id' }, sv.name))),
+          sv.description ? h('div', { class: 'sub svc-desc' }, sv.description) : null,
+          // Shown when the table is narrower: hostname and destination as readable lines under the name.
+          h('div', { class: 'svc-inline' },
+            arr(sv.hostnames).length ? h('div', { class: 'svc-inline-line' }, h('span', { class: 'svc-inline-key' }, icon('globe'), h('span', { class: 'sr-only' }, 'Hostname: ')), U.endpoint(arr(sv.hostnames)[0] + pathSuffix)) : null,
+            h('div', { class: 'svc-inline-line svc-inline-dest' }, h('span', { class: 'svc-inline-key' }, icon('route'), h('span', { class: 'sr-only' }, 'Destination: ')), U.endpoint(v.url)))),
+        h('td', { class: 'svc-host' }, hostList),
+        h('td', { class: 'svc-dest' }, U.endpoint(v.url), h('div', { class: 'sub' }, KINDS[sv.target.type] ? KINDS[sv.target.type][0] : sv.target.type)),
+        h('td', { class: 'svc-access' }, h('div', { class: 'chip-row' }, pubChip, svcSignIn(v)), h('div', { class: 'chip-row svc-route-inline' }, svcRouteChip(v), h('span', { class: 'svc-ctr', 'data-ctr': sv.name }), sv.enabled ? svcReach(v, s.svcReach[sv.name], true) : null)),
+        h('td', { class: 'svc-route' }, svcRouteChip(v), h('span', { class: 'svc-ctr', 'data-ctr': sv.name }), sv.enabled ? svcReach(v, s.svcReach[sv.name], false) : null),
+        h('td', { class: 'svc-actions' }, h('div', { class: 'svc-actions-row' },
+          openUrl ? h('a', { class: 'btn small svc-open', href: openUrl, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Open ${label} in a new tab` }, 'Open', icon('external')) : null,
+          h('button', { type: 'button', class: 'btn small svc-edit', onclick: () => openForm(ctx, v), 'aria-label': `Edit ${sv.name}` }, 'Edit'),
+          detailsBtn('ghost svc-details-btn'), menu)));
+      const cell = h('td', { colspan: '6' });
+      detailHosts[sv.name] = cell;
+      return [row, h('tr', { class: 'svc-detail', id: `svc-detail-${sv.name}`, hidden: true }, cell)];
+    });
+    const anyAuthentik = s.services.some((v) => svcAuthentik(v.service));
+    // Search (Milestone 7): name, hostname or backend; the rows stay in place, non-matching ones are hidden.
+    const svcSearch = h('input', { type: 'search', id: 'svc-search', placeholder: 'Search name, hostname or backend', 'aria-label': 'Search published services', autocomplete: 'off', value: s.svcQuery || '' });
+    const applySearch = () => {
+      const q = (s.svcQuery = svcSearch.value.trim().toLowerCase());
+      let shown = 0;
+      s.services.forEach((v) => {
+        const sv = v.service;
+        const hay = [sv.name, sv.displayName, v.url, ...arr(sv.hostnames)].filter(Boolean).join(' ').toLowerCase();
+        const hit = !q || hay.includes(q);
+        const row = document.getElementById(`svc-row-${sv.name}`);
+        if (row) row.hidden = !hit;
+        if (!hit) { const d = document.getElementById(`svc-detail-${sv.name}`); if (d) d.hidden = true; }
+        if (hit) shown += 1;
+      });
+      const n = document.getElementById('svc-search-count');
+      if (n) n.textContent = q ? `${shown} of ${s.services.length} shown` : '';
+    };
+    svcSearch.addEventListener('input', applySearch);
     fill(main,
-      head('Operate', 'Services', 'Each service maps a public hostname to an app: name → hostname → destination → publish. Every change is previewed first.'),
+      head('Manage', 'Published Services', 'Each service maps a hostname to an app and decides how it is published. A loaded route is configuration; only a check shows that the backend and the addresses answer. Every change is previewed first.',
+        s.services.some((v) => v.service.enabled) ? h('button', { type: 'button', class: 'btn', id: 'svc-check-all', onclick: (e) => checkAll(e.currentTarget) }, icon('pulse'), 'Check all') : null),
       P.serviceEntryPoints ? P.serviceEntryPoints(ctx) : h('button', { type: 'button', class: 'btn primary', onclick: () => openForm(ctx, null) }, icon('plus'), 'Add a service'),
       !data.traefikUp ? h('div', { class: 'callout warn' }, h('p', null, 'Traefik is not answering, so route status is unknown. Changes are still validated and saved.')) : null,
       arr(data.drift).length ? h('div', { class: 'callout warn' }, h('p', null, `${arr(data.drift).length} generated route file(s) do not match the registry. Re-save a service or use services.ps1 apply.`)) : null,
+      U.guide('intermediate', h('div', { class: 'callout svc-identity-note', id: 'svc-identity-note' },
+        h('p', null, h('strong', null, 'Sign-in: '), 'Configure Authentik authentication and application permissions from the Identity & Access page. ',
+          h('span', { class: 'muted' }, anyAuthentik ? `${s.services.filter((v) => svcAuthentik(v.service)).length} of ${s.services.length} service(s) use authentik sign-in.` : 'No service uses authentik sign-in yet.')),
+        h('a', { class: 'btn small', href: '#identity/apps' }, icon('lock'), 'Go to Identity & Access'))),
       formHost,
       h('section', { class: 'card health-host', id: 'health-host', 'aria-live': 'polite' }),
-      h('div', { class: 'table-wrap' }, h('table', { class: 'table' }, h('caption', { class: 'sr-only' }, 'Services'),
-        h('thead', null, h('tr', null, ['Service', 'Hostname', 'Destination', 'Who can reach it', 'Traefik', ''].map((t) => h('th', { scope: 'col' }, t || h('span', { class: 'sr-only' }, 'Actions'))))),
+      s.services.length > 3 ? h('div', { class: 'svc-search' }, svcSearch, h('span', { class: 'small muted', id: 'svc-search-count', 'aria-live': 'polite' })) : null,
+      h('div', { class: 'svc-table-wrap' }, h('table', { class: 'table svc-table' }, h('caption', { class: 'sr-only' }, 'Services'),
+        h('thead', null, h('tr', null,
+          h('th', { scope: 'col', class: 'svc-name' }, 'Service'), h('th', { scope: 'col', class: 'svc-host' }, 'Hostname'), h('th', { scope: 'col', class: 'svc-dest' }, 'Destination'),
+          h('th', { scope: 'col', class: 'svc-access' }, 'Publication and sign-in'), h('th', { scope: 'col', class: 'svc-route' }, 'Route and reachability'), h('th', { scope: 'col', class: 'svc-actions' }, h('span', { class: 'sr-only' }, 'Actions')))),
         h('tbody', null, rows)), s.services.length ? null : h('p', { class: 'empty' }, 'No services yet. Choose one of the three ways above to publish your first app.')),
       h('p', { class: 'muted small', 'data-help-host': '' }, 'Seeing 404 or 502 in the browser? ', help('http-errors', 'HTTP errors')),
       gate('advanced', h('p', { class: 'muted small' }, 'This tool covers basic publishing. For middleware chains, certificates, load balancing or plugins use Traefik\'s own configuration (a hand-written .yml in traefik\\dynamic) or a dedicated Traefik manager as a separate product.')));
+    if (s.svcQuery) applySearch();
+    // Connection methods and container state load after the table (one read-only Docker inspect); the table never waits.
+    if (s.services.length) {
+      api('GET', '/api/services/connections').then((r) => {
+        conns.loaded = true; arr(r.services).forEach((c) => { conns.byName[c.service] = c; });
+        arr(r.services).forEach((c) => {
+          if (!c.containerState || c.containerState === 'running') return;
+          $$(`[data-ctr="${CSS.escape(c.service)}"]`).forEach((el) => fill(el, plainChip(`Container ${c.containerState}`, 'err')));
+        });
+      }).catch(() => { conns.loaded = true; conns.failed = true; }).then(() => { s.services.forEach((v) => { if (isOpen(v.service)) renderDetail(v); }); });
+    }
     // An add form in progress survives leaving the page and coming back (and the browser's back and forward buttons).
     if (ctx.state.sub === 'add') { if (s.forms.svc && !s.forms.svc.editing) renderForm(ctx); else openForm(ctx, null); }
     const hm = /^health\/(.+)$/.exec(ctx.state.sub || '');
-    if (hm && P.serviceHealth) P.serviceHealth($('#health-host'), decodeURIComponent(hm[1]));
+    if (hm && P.serviceHealth) P.serviceHealth($('#health-host'), decodeURIComponent(hm[1]), { onResult: onResult(decodeURIComponent(hm[1])) });
   };
 
   function openForm(ctx, view) {
@@ -146,6 +259,7 @@
       // only possible as an explicit layered choice.
       authentik: !!(sv && sv.auth && sv.auth.provider === 'authentik'), auth: sv && sv.auth ? sv.auth : null,
     };
+    f.origExposure = sv ? f.exposure : null; f.publicAck = false;
     P.initBackendState(f, sv);
     f.hostname = sv ? arr(sv.hostnames)[0] : '';
     renderForm(ctx);
@@ -183,12 +297,14 @@
     const backendInputs = P.backendInputs(ctx, f, backend, () => renderForm(ctx));
     const hostHint = f.where === 'this-computer' ? h('p', { class: 'hint', 'data-min-level': 'intermediate' }, 'The app must listen on all interfaces (0.0.0.0), not only 127.0.0.1, and Windows Firewall must allow the port from Docker Desktop.') : null;
     const ready = cfReady(s.setup);
-    const exposure = h('div', { class: 'choice-cards', role: 'radiogroup', 'aria-label': 'Who can reach it?' },
-      (f.authentik ? [['public', 'Internet, authentik sign-in', 'Recommended: visitors sign in once with authentik (your existing session is reused).', !ready],
-        ['access', 'Internet, layered: Cloudflare Access + authentik', 'Two separate sign-ins (Cloudflare email code or IdP, then authentik). Only if you want both gates.', !ready]]
-        : [['access', 'Internet, Cloudflare Access login', 'Recommended: only the emails you allow can sign in.', !ready],
-          ['public', 'Internet, no extra login', 'Only for apps with their own secure login.', !ready]]).concat([
-        ['local', 'Local only', 'A Traefik route on this PC; nothing in Cloudflare.', false]]).map(([v, title, text, needsCf]) =>
+    // Publication only: authentik sign-in is configured on Identity & Access and kept as it is by any edit here.
+    const pubPublic = ['public', 'Public — Cloudflare Tunnel', f.authentik ? 'Recommended with authentik: no Cloudflare login; authentik asks visitors to sign in (Identity & Access).'
+      : 'No Cloudflare login in front of the app. Protect it with authentik on Identity & Access, or rely on the app\'s own login.', !ready];
+    const pubAccess = ['access', 'Public — Cloudflare Tunnel + Access', f.authentik ? 'Layered authentication: Cloudflare Access asks for its own login before authentik, so visitors sign in twice.'
+      : 'Recommended without authentik: Cloudflare Access shows a sign-in page and admits only the emails you allow. (Access is a login; Turnstile is a separate bot check.) With authentik as well, visitors sign in twice.', !ready];
+    const exposure = h('div', { class: 'choice-cards', role: 'radiogroup', 'aria-label': 'Publication' },
+      (f.authentik ? [pubPublic, pubAccess] : [pubAccess, pubPublic]).concat([
+        ['local', 'Local only', 'Not published through Cloudflare. The Traefik route on this PC and any direct or LAN access to the app stay as they are.', false]]).map(([v, title, text, needsCf]) =>
         h('label', { class: `choice ${needsCf ? 'disabled' : ''}` }, h('input', { type: 'radio', name: 'svc-exp', value: v, checked: f.exposure === v, disabled: needsCf, onchange: () => { f.exposure = v; renderForm(ctx); } }),
           h('strong', null, title), h('span', { class: 'small muted' }, needsCf ? 'Connect Cloudflare (tunnel) first.' : text))));
     const emails = h('input', { value: f.emails, spellcheck: 'false', placeholder: 'you@example.com, family@example.com' });
@@ -199,11 +315,14 @@
     extra.addEventListener('input', () => { f.extra = extra.value; });
     const desc = h('input', { value: f.description, maxlength: '200' });
     desc.addEventListener('input', () => { f.description = desc.value; });
-    const cb = (key, label) => { const b = h('input', { type: 'checkbox', checked: f[key] }); b.addEventListener('change', () => { f[key] = b.checked; }); return h('label', { class: 'check' }, b, h('span', null, label)); };
+    const cb = (key, label, id) => { const b = h('input', { type: 'checkbox', checked: f[key], id: id || null }); b.addEventListener('change', () => { f[key] = b.checked; }); return h('label', { class: 'check' }, b, h('span', null, label)); };
+    // Publishing without any sign-in in front (no Cloudflare Access, no authentik) needs an explicit confirmation.
+    const needsAck = () => f.exposure === 'public' && !f.authentik && f.origExposure !== 'public';
     const tlsRow = cb('tls', 'Skip certificate verification to the app (self-signed devices on a trusted LAN only)');
     tlsRow.hidden = f.protocol !== 'https';
     const mws = Array.from(new Set([...s.middlewares, ...f.middlewares])).map((m) => { const b = h('input', { type: 'checkbox', value: m, checked: f.middlewares.includes(m) }); b.addEventListener('change', () => { f.middlewares = b.checked ? [...new Set([...f.middlewares, m])] : f.middlewares.filter((x) => x !== m); }); return h('label', { class: 'check' }, b, h('span', { class: 'mono' }, m)); });
-    const err = h('p', { class: 'form-error', role: 'alert' });
+    // The message survives a re-render (the backend section re-renders the form when Docker facts arrive).
+    const err = h('p', { class: 'form-error', role: 'alert' }, f.errorText || '');
     const form = h('form', { class: 'card', novalidate: true, 'aria-labelledby': 'svc-form-title' },
       h('div', { class: 'card-head' }, h('h2', { id: 'svc-form-title' }, f.editing ? `Edit ${f.display || f.editing}` : 'Add a service'), h('span', { class: 'grow' }), h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: () => closeForm(ctx, host) }, icon('x'))),
       h('div', { class: 'grid' },
@@ -214,9 +333,13 @@
         h('p', { class: 'hint' }, preview, ' ', f.sub.custom && !f.editing ? h('button', { type: 'button', class: 'btn small ghost', onclick: () => { f.sub = L.autoNameReset(f.display); renderForm(ctx); } }, 'Reset to automatic') : null),
         zones.length ? null : h('p', { class: 'hint' }, ready ? 'No allowed domain: choose one on Setup > Connect Cloudflare.' : 'Without Cloudflare, type any domain; the route then works on this PC only.')),
       backendInputs, hostHint, backend.node,
-      h('div', { class: 'field' }, h('span', { class: 'label' }, 'Who can reach it?'), exposure),
+      h('div', { class: 'field' }, h('span', { class: 'label' }, 'Publication'), exposure),
+      h('div', { class: 'callout svc-identity-note' }, h('p', null, h('strong', null, 'Sign-in: '), f.authentik ? 'Protected by authentik sign-in. ' : 'Not protected by authentik. ',
+        'Configure Authentik authentication and application permissions from the Identity & Access page. Editing here keeps the current sign-in.'),
+        h('a', { class: 'btn small', href: f.editing ? `#identity/apps/${encodeURIComponent(f.editing)}` : '#identity/apps' }, icon('lock'), 'Go to Identity & Access')),
       f.exposure === 'access' ? field({ id: 'svc-emails', label: 'Allowed emails (Cloudflare Access)', control: emails, helpId: 'cf-access', hint: 'Used only when an Access application has to be created.' }) : null,
-      f.exposure === 'public' && !f.authentik ? h('div', { class: 'callout warn' }, h('p', null, 'Anyone on the Internet can reach this app. Only choose this when the app has its own secure login.')) : null,
+      f.exposure === 'public' && !f.authentik ? h('div', { class: 'callout warn', id: 'svc-public-warn' }, h('p', null, 'No sign-in in front: anyone on the Internet can reach this app. Only choose this when the app has its own secure login, or protect it with authentik on Identity & Access.'),
+        needsAck() ? cb('publicAck', 'I understand: this app is published without Cloudflare Access or authentik sign-in.', 'svc-public-ack') : null) : null,
       f.exposure === 'access' && f.authentik ? h('div', { class: 'callout warn', id: 'svc-layered' }, h('p', null, 'Layered authentication: Cloudflare Access asks for its own login before authentik. Visitors sign in twice.')) : null,
       gate('advanced', h('details', { class: 'more', open: !!(f.path || f.extra || f.tls) || null }, h('summary', null, 'Advanced routing'),
         h('div', { class: 'grid' },
@@ -226,7 +349,7 @@
         f.path ? cb('strip', 'Strip the path prefix before forwarding') : null,
         tlsRow,
         h('fieldset', null, h('legend', null, 'Middlewares ', help('traefik-middlewares', 'Middlewares')), h('div', { class: 'chips' }, mws)),
-        cb('enabled', 'Enabled'))),
+        h('div', { class: 'field' }, cb('enabled', 'Traefik routing on'), h('p', { class: 'hint' }, 'Turn off to stop routing this hostname without removing the service. The app itself keeps running, and Local only is not the same: it keeps the local route.')))),
       gate('expert', h('p', { class: 'small muted' }, 'Generated rule: ', h('code', null, `Host(\`${L.joinHostname(f.sub.value, f.domain)}\`)${f.path ? ` && PathPrefix(\`${f.path}\`)` : ''}`), ' → ', h('code', null, f.target ? `${f.protocol}://${f.target.host}:${f.target.port}` : '(backend not chosen yet)'))),
       err,
       h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'btn primary' }, 'Preview changes'), h('button', { type: 'button', class: 'btn', onclick: () => closeForm(ctx, host) }, 'Cancel')));
@@ -245,7 +368,8 @@
       if (backendError) errors.push(backendError);
       else if (!(portN >= 1 && portN <= 65535)) errors.push('Enter a port from 1 to 65535.');
       if (f.exposure === 'access' && L.splitEmails(f.emails).some((x) => !L.isEmail(x))) errors.push('Check the email addresses.');
-      err.textContent = errors.join(' ');
+      if (needsAck() && !f.publicAck) errors.push('Confirm publishing without any sign-in, or choose Cloudflare Access or Local only.');
+      f.errorText = err.textContent = errors.join(' ');
       if (errors.length) return;
       const body = {
         op: f.editing ? 'update' : 'add', name: id,
@@ -359,9 +483,12 @@
     const d = s.dashboard;
     if (!d || !d.installed) { fill(main, head('Operate', 'Traefik Dashboard', ''), notInstalled(ctx, 'The Traefik dashboard')); return; }
     const out = [head('Operate', 'Traefik Dashboard', 'Traefik\'s own page of routers, services and middlewares: the first end-to-end test of the deployment, independent of your apps.')];
-    out.push(h('section', { class: 'card', 'data-help-host': '' }, h('div', { class: 'card-head' }, h('h2', null, 'On this PC'), help('traefik-dashboard', 'Dashboard')),
-      h('p', null, ext(d.localUrl)), h('p', { class: 'muted small' }, 'Always available, 127.0.0.1 only, independent of Cloudflare.')));
-    const pub = h('section', { class: 'card', 'data-help-host': '' }, h('div', { class: 'card-head' }, h('h2', null, 'Public, behind Cloudflare Access'), help('cf-access', 'Cloudflare Access')));
+    // Milestone 6: each address with its own evidence (configured, verified reachable, unreachable, not configured, not checked).
+    const reach = L.dashboardReach(d, s.status, s.verify);
+    const reachChip = (r) => h('span', { class: `chip ${{ verified: 'ok', unreachable: 'err', configured: 'info', 'not-configured': 'neutral', unchecked: 'neutral' }[r.state]}`, 'data-reach': r.state, title: r.why || null }, r.text);
+    out.push(h('section', { class: 'card', 'data-help-host': '', id: 'dash-local' }, h('div', { class: 'card-head' }, h('h2', null, 'On this PC'), help('traefik-dashboard', 'Dashboard'), h('span', { class: 'grow' }), reachChip(reach.local)),
+      h('p', null, ext(d.localUrl)), h('p', { class: 'muted small' }, `127.0.0.1 only, independent of Cloudflare. ${reach.local.why}`.trim())));
+    const pub = h('section', { class: 'card', 'data-help-host': '', id: 'dash-public' }, h('div', { class: 'card-head' }, h('h2', null, 'Public, behind Cloudflare Access'), help('cf-access', 'Cloudflare Access'), h('span', { class: 'grow' }), reachChip(reach.public)));
     if (d.enabled) {
       pub.append(h('p', null, ext(d.publicUrl)), h('p', { class: 'muted small' }, 'Cloudflare asks for a login first; only /dashboard/ and /api are routed. Requests that did not pass Cloudflare Access get 404 from Traefik.'),
         h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn danger-outline', onclick: (e) => ctx.startDashboardPlan({ disable: true }, e.currentTarget) }, 'Remove public dashboard…')));
@@ -385,7 +512,7 @@
     out.push(pub);
     const box = h('div', { id: 'dash-verify' }, s.verify ? window.TPMPages.renderVerification(ctx, s.verify) : null);
     out.push(h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', null, 'Verification'), h('span', { class: 'grow' }),
-      h('button', { type: 'button', class: 'btn small', onclick: (e) => withBusy(e.currentTarget, async () => { await window.TPMPages.runVerify(ctx); fill(box, window.TPMPages.renderVerification(ctx, s.verify)); }) }, icon('pulse'), 'Verify now')), box));
+      h('button', { type: 'button', class: 'btn small', onclick: (e) => withBusy(e.currentTarget, async () => { await window.TPMPages.runVerify(ctx); P.dashboard(main, ctx); }) }, icon('pulse'), 'Verify now')), box));
     fill(main, out);
   };
 
@@ -547,12 +674,39 @@
   };
 
   // --- Settings ------------------------------------------------------------------------------------------------------------------
+  // Networking: the primary domain new hostnames use and the default sign-in of new applications (config\setup.json).
+  function domainCard() {
+    const host = h('section', { class: 'card', id: 'settings-domain', 'aria-labelledby': 'settings-domain-title' }, h('h2', { id: 'settings-domain-title' }, 'Primary domain and default sign-in'), h('p', { class: 'muted' }, 'Loading…'));
+    const draw = (d) => {
+      const pd = d.primary || {};
+      const input = h('input', { id: 'settings-primary-domain', value: pd.source === 'local' ? '' : pd.domain || '', placeholder: arr(pd.candidates)[0] || 'example.com', spellcheck: 'false', autocomplete: 'off', list: 'settings-domain-candidates' });
+      const local = h('input', { type: 'checkbox', id: 'settings-local-only', checked: pd.source === 'local' });
+      const auth = h('select', { id: 'settings-default-auth' }, h('option', { value: '' }, `Automatic (${d.defaultAuth.source === 'setting' ? 'saved' : d.defaultAuth.value})`),
+        [['authentik', 'authentik'], ['none', 'No extra sign-in'], ['cloudflare-access', 'Cloudflare Access']].map(([v, t]) => h('option', { value: v, selected: d.defaultAuth.source === 'setting' && d.defaultAuth.value === v }, t)));
+      const save = h('button', { type: 'button', class: 'btn primary', onclick: (e) => withBusy(e.currentTarget, async () => {
+        try { draw(await api('POST', '/api/settings/domain', { primaryDomain: local.checked ? '-' : input.value.trim(), defaultAuth: auth.value })); toast('Saved. Existing hostnames are unchanged.'); } catch (x) { toast(x.message, true); }
+      }) }, 'Save');
+      const sourceText = { setting: 'saved in Settings', cloudflare: 'the only allowed Cloudflare domain', local: 'local only (no public domain)', none: arr(pd.candidates).length > 1 ? 'not chosen yet: several Cloudflare domains are allowed, choose one' : 'not set' }[pd.source] || '';
+      fill(host, h('h2', { id: 'settings-domain-title' }, 'Primary domain and default sign-in'),
+        h('p', { class: 'muted small' }, 'New applications get a subdomain of this domain (for example app.', h('span', { class: 'mono' }, pd.domain || 'example.com'), '). ', d.note),
+        pd.needsChoice ? h('div', { class: 'callout warn' }, h('p', null, 'Choose the primary domain once so new hostnames can be suggested.')) : null,
+        kv([['Primary domain now', pd.domain || '(none)'], ['Where it comes from', sourceText]]),
+        h('datalist', { id: 'settings-domain-candidates' }, arr(pd.candidates).map((c) => h('option', { value: c }))),
+        field({ id: 'settings-primary-domain', label: 'Primary domain', control: input, hint: arr(pd.candidates).length ? `Allowed Cloudflare domains: ${arr(pd.candidates).join(', ')}` : 'Any domain you own; leave empty to use the only Cloudflare domain.' }),
+        h('label', { class: 'check' }, local, h('span', null, 'Local only: this deployment has no public domain')),
+        field({ id: 'settings-default-auth', label: 'Default sign-in for new applications', control: auth, hint: d.identityReady ? 'authentik is ready.' : 'authentik is not ready: Automatic means no extra sign-in.' }),
+        h('div', { class: 'actions' }, save));
+    };
+    api('GET', '/api/settings/domain').then(draw).catch((e) => fill(host, h('h2', { id: 'settings-domain-title' }, 'Primary domain and default sign-in'), h('div', { class: 'callout err' }, h('p', null, e.message))));
+    return host;
+  }
+
   P.settings = async (main, ctx) => {
     const s = ctx.state;
     if (!s.setup) await ctx.refresh();
     const setup = s.setup; const v = setup.settings;
-    const levelText = { beginner: 'Essential settings, plain explanations, recommended defaults. Network details are tucked away.', intermediate: 'Adds ports, addresses, tunnel summaries and diagnostics summaries.',
-      advanced: 'Adds Docker networks, subnets, static addresses, DNS records and Traefik routers.', expert: 'Everything: generated files, exact commands, raw results and identifiers.' };
+    const levelText = { beginner: 'Beginner: the application, a friendly name, essential credentials, default storage and a basic access choice, with recommended settings.', intermediate: 'Intermediate: adds hostnames, published ports, storage paths, sign-in choices, common settings and backups.',
+      advanced: 'Advanced: adds Docker networks, resource limits, hardware acceleration, dependencies, detailed settings and Traefik details.', expert: 'Expert: everything, including Compose previews, image references, exact commands and raw results. Switching level never discards what you entered; security warnings show at every level.' };
     const levels = h('div', { class: 'choice-cards', role: 'radiogroup', 'aria-label': 'Detail level' }, L.LEVELS.map((lv) => h('label', { class: 'choice' },
       h('input', { type: 'radio', name: 'settings-level', value: lv, checked: U.getLevel() === lv, onchange: () => U.setLevel(lv) }), h('strong', null, L.LEVEL_TITLES[lv]), h('span', { class: 'small muted' }, levelText[lv]))));
     const themes = h('div', { class: 'choice-cards', role: 'radiogroup', 'aria-label': 'Theme' }, [['dark', 'Dark'], ['light', 'Light'], ['system', 'Follow Windows']].map(([t, label]) => h('label', { class: 'choice' },
@@ -562,6 +716,7 @@
       h('section', { class: 'card', 'data-help-host': '' }, h('div', { class: 'card-head' }, h('h2', null, 'Detail level'), help('detail-levels', 'Detail levels')), levels,
         h('p', { class: 'muted small' }, 'Changes only what is shown. It never changes what is allowed, how changes are validated, or anything on the server.')),
       h('section', { class: 'card' }, h('h2', null, 'Theme'), themes),
+      setup.installed ? domainCard() : null,
       h('section', { class: 'card' }, h('h2', null, 'This instance'), kv([
         ['Install folder', setup.installPath], ['Program folder', setup.sourcePath, 'intermediate'], ['Instance', v.STACK_NAME], ['Installed', setup.installed ? setup.installedAt || 'yes' : 'not yet'],
         ['Ports (127.0.0.1)', `${v.TRAEFIK_HTTP_PORT} (apps), ${v.TRAEFIK_DASHBOARD_PORT} (dashboard)`, 'intermediate'], ['Shared network', v.PROXY_NETWORK, 'advanced'],
@@ -598,7 +753,9 @@
       }), topics.length ? null : h('p', { class: 'muted' }, 'No topic matches.'));
     };
     search.addEventListener('input', draw);
-    fill(main, head(ctx.installed() ? 'Operate' : 'Installation', 'Help and Learning', 'Short explanations of the concepts behind this tool, with links to official documentation. The same explanations open from the ? buttons next to fields.'),
+    fill(main, head(ctx.installed() ? 'Resources' : 'Installation', 'Help & Learning', 'Short explanations of the concepts behind this tool, with links to official documentation. The same explanations open from the ? buttons next to fields.'),
+      // After the installation the Setup journey has no sidebar entry: it stays reachable here and from Settings.
+      ctx.installed() ? h('p', { class: 'actions' }, h('a', { class: 'btn', href: '#setup' }, icon('rocket'), 'Review the setup journey')) : null,
       h('div', { class: 'field' }, search), results,
       gate('advanced', h('p', { class: 'muted small' }, 'The catalog (webui\\learn.json) uses stable topic ids, so links can later point to a separate learning site without changes to this application.')));
     draw();

@@ -5,10 +5,17 @@
 # of System.Net.HttpListener because HttpListener (http.sys) listens on every interface and only filters by Host
 # header, and needs a URL ACL for non-admin users. A loopback socket is unreachable from the LAN by construction.
 #
-# One request per connection (Connection: close), bounded header and body sizes, read timeouts.
+# Bounded header and body sizes, read timeouts. A connection serves one request (Connection: close) unless the client
+# asks for keep-alive explicitly: then it is reused for up to $script:KeepAliveMax requests and closed after
+# $script:KeepAliveIdleSeconds idle seconds. A browser loading the manager's ~25 files then needs about six
+# connections instead of one per file (on some Windows machines headless Edge gave up on later new loopback
+# connections after about a second, leaving the page without its last scripts).
 Set-StrictMode -Version 2.0
 
 $script:MaxHeaderBytes = 16384
+$script:KeepAliveMax = 100
+$script:SkippedReads = 0
+$script:KeepAliveIdleSeconds = 5
 $script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $script:StatusText = @{
   200 = 'OK'; 201 = 'Created'; 204 = 'No Content'; 303 = 'See Other'; 400 = 'Bad Request'; 401 = 'Unauthorized'
@@ -81,6 +88,8 @@ function Read-HttpRequest {
   $bodyStart = $headerEnd + 4
   $body = New-Object System.IO.MemoryStream
   if ($bytes.Length -gt $bodyStart) { $body.Write($bytes, $bodyStart, [Math]::Min($bytes.Length - $bodyStart, $length)) }
+  # Keep-alive only when asked for explicitly, on HTTP/1.1, and when nothing beyond this request was read (no pipelining).
+  $keepAlive = $requestLine[2] -eq 'HTTP/1.1' -and $headers.ContainsKey('connection') -and $headers['connection'] -match '(^|,)\s*keep-alive\s*(,|$)' -and $bytes.Length -le $bodyStart + $length
   while ($body.Length -lt $length) {
     $n = $stream.Read($buffer, 0, [Math]::Min($buffer.Length, $length - $body.Length))
     if ($n -le 0) { throw '400 truncated body' }
@@ -97,6 +106,7 @@ function Read-HttpRequest {
     Query   = ConvertFrom-QueryString $query
     Headers = $headers
     Body    = $script:Utf8NoBom.GetString($body.ToArray())
+    KeepAlive = [bool]$keepAlive
   }
 }
 
@@ -107,7 +117,8 @@ function Send-HttpResponse {
     [int]$Status = 200,
     [string]$ContentType = 'text/plain; charset=utf-8',
     $Body = '',
-    [hashtable]$Headers = @{}
+    [hashtable]$Headers = @{},
+    [switch]$KeepAlive
   )
   # Plain assignments: an if-expression would unroll the byte array (and turn an empty one into $null).
   [byte[]]$bytes = New-Object byte[] 0
@@ -118,7 +129,8 @@ function Send-HttpResponse {
   $null = $sb.Append("HTTP/1.1 $Status $reason`r`n")
   $null = $sb.Append("Content-Type: $ContentType`r`n")
   $null = $sb.Append("Content-Length: $($bytes.Length)`r`n")
-  $null = $sb.Append("Connection: close`r`n")
+  if ($KeepAlive) { $null = $sb.Append("Connection: keep-alive`r`nKeep-Alive: timeout=$($script:KeepAliveIdleSeconds), max=$($script:KeepAliveMax)`r`n") }
+  else { $null = $sb.Append("Connection: close`r`n") }
   foreach ($key in $Headers.Keys) {
     foreach ($value in @($Headers[$key])) {
       if ([string]$value -match '[\r\n]') { throw "Header $key contains a line break." }
@@ -149,7 +161,7 @@ function Start-HttpLoop {
     if ($StopFile -and (Test-Path -LiteralPath $StopFile)) { break }
     $busy = $false
     while ($Listener.Pending()) {
-      $null = $pending.Add([pscustomobject]@{ Client = $Listener.AcceptTcpClient(); Since = [DateTime]::UtcNow })
+      $null = $pending.Add([pscustomobject]@{ Client = $Listener.AcceptTcpClient(); Since = [DateTime]::UtcNow; Idle = 30; Served = 0 })
       $busy = $true
     }
     foreach ($entry in @($pending)) {
@@ -159,11 +171,12 @@ function Start-HttpLoop {
       if (-not $ready) {
         $closed = $false
         try { $closed = $c.Client.Poll(0, [System.Net.Sockets.SelectMode]::SelectRead) -and $c.Available -eq 0 } catch { $closed = $true }
-        if ($closed -or ([DateTime]::UtcNow - $entry.Since).TotalSeconds -gt 30) { $pending.Remove($entry); $c.Close() }
+        if ($closed -or ([DateTime]::UtcNow - $entry.Since).TotalSeconds -gt $entry.Idle) { $pending.Remove($entry); $c.Close() }
         continue
       }
       $pending.Remove($entry)
       $busy = $true
+      $reuse = $false
       try {
         $request = $null
         try { $request = Read-HttpRequest -Client $c -MaxBodyBytes $MaxBodyBytes }
@@ -182,7 +195,15 @@ function Start-HttpLoop {
             while ($total -lt 4 * $MaxBodyBytes) { $n = $stream.Read($drain, 0, $drain.Length); if ($n -le 0) { break }; $total += $n }
           } catch { }
         }
-        if ($request) {
+        # A read whose browser has already gone (the page that asked for it was left, and the browser cancelled the
+        # request) is not computed: nobody would see the answer, and the next page would wait behind it. Only GET is
+        # skipped; a change (any other method) always runs once it has been received.
+        $gone = $false
+        if ($request -and $request.Method -eq 'GET') {
+          try { $gone = $c.Client.Poll(0, [System.Net.Sockets.SelectMode]::SelectRead) -and $c.Available -eq 0 } catch { $gone = $true }
+          if ($gone) { $script:SkippedReads++ }
+        }
+        if ($request -and -not $gone) {
           $response = $null
           try { $response = & $Handler $request }
           catch { $response = @{ Status = 500; ContentType = 'application/json; charset=utf-8'; Body = (ConvertTo-Json -Compress @{ error = 'Internal error: ' + $_.Exception.Message }) } }
@@ -191,11 +212,16 @@ function Start-HttpLoop {
           $ct = if ($response.ContainsKey('ContentType') -and $response.ContentType) { $response.ContentType } else { 'text/plain; charset=utf-8' }
           $bodyOut = ''
           if ($response.ContainsKey('Body')) { $bodyOut = $response.Body }
-          Send-HttpResponse -Client $c -Status $response.Status -ContentType $ct -Body $bodyOut -Headers $headers
+          $reuse = $request.KeepAlive -and $entry.Served + 1 -lt $script:KeepAliveMax -and [int]$response.Status -lt 400
+          Send-HttpResponse -Client $c -Status $response.Status -ContentType $ct -Body $bodyOut -Headers $headers -KeepAlive:$reuse
         }
       } catch {
         # Client went away mid-response; nothing to do.
-      } finally { $c.Close() }
+        $reuse = $false
+      } finally {
+        if ($reuse) { $null = $pending.Add([pscustomobject]@{ Client = $c; Since = [DateTime]::UtcNow; Idle = $script:KeepAliveIdleSeconds; Served = $entry.Served + 1 }) }
+        else { $c.Close() }
+      }
     }
     if (-not $busy) { Start-Sleep -Milliseconds 15 }
   }

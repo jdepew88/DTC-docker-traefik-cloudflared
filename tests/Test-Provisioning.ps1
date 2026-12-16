@@ -178,8 +178,10 @@ $provs = @(Get-ContractProviders @(Get-IdentityProviders) $ready)
 Test-Condition 'contract: authentik can protect applications; Authelia is reported as install-only, not as a working option' (@($provs | Where-Object { $_.id -eq 'authentik' -and $_.canProtectApplications -and $_.ready }).Count -eq 1 -and @($provs | Where-Object { $_.id -eq 'authelia' -and -not $_.canProtectApplications }).Count -eq 1) ''
 $jf = Get-ProtectionCompatibility ([ordered]@{ id = 'jellyfin'; name = 'Jellyfin'; services = [ordered]@{} })
 $oidc = Get-ProtectionCompatibility ([ordered]@{ id = 'paperless'; name = 'Paperless'; services = [ordered]@{ web = [ordered]@{ environment = [ordered]@{ PAPERLESS_SOCIALACCOUNT_PROVIDERS = 'x'; OIDC_CLIENT_ID = '' } } } })
-$plain = Get-ProtectionCompatibility ([ordered]@{ id = 'uptime-kuma'; name = 'Uptime Kuma'; services = [ordered]@{} })
-Test-Condition 'contract: ForwardAuth is flagged for apps with their own clients (Jellyfin), native OIDC is recognized, plain web apps are compatible' ($jf.forwardAuth -eq 'caution' -and $oidc.nativeOidc -and $plain.forwardAuth -eq 'compatible' -and -not $plain.nativeOidc) ''
+$plain = Get-ProtectionCompatibility ([ordered]@{ id = 'mealie'; name = 'Mealie'; services = [ordered]@{} })
+# Uptime Kuma's push monitors and status pages are called without a browser session (its curated manifest says caution too).
+$kuma = Get-ProtectionCompatibility ([ordered]@{ id = 'uptime-kuma'; name = 'Uptime Kuma'; services = [ordered]@{} })
+Test-Condition 'contract: ForwardAuth is flagged for apps with their own clients (Jellyfin), native OIDC is recognized, plain web apps are compatible' ($jf.forwardAuth -eq 'caution' -and $oidc.nativeOidc -and $plain.forwardAuth -eq 'compatible' -and -not $plain.nativeOidc -and $kuma.forwardAuth -eq 'caution') ''
 $opts = @(Get-ProvisionAuthOptions 'public' $ready $true $plain)
 $optsLocal = @(Get-ProvisionAuthOptions 'local' $ready $true $plain)
 Test-Condition "contract: public apps cannot be 'no sign-in'; their own login needs an acknowledgement; authentik needs a route; Authelia is never available" (-not @($opts | Where-Object { $_.id -eq 'none' })[0].available -and @($opts | Where-Object { $_.id -eq 'native' })[0].requiresAck -and @($opts | Where-Object { $_.id -eq 'authentik' })[0].available -and -not @($optsLocal | Where-Object { $_.id -eq 'authentik' })[0].available -and -not @($opts | Where-Object { $_.id -eq 'authelia' })[0].available) ''

@@ -6,7 +6,7 @@
 (() => {
   const L = window.TPMLogic;
   const U = window.TPMUI;
-  const { $, $$, arr, h, clear, fill, icon, plainChip, api, withBusy, gate, technical, kv } = U;
+  const { $, $$, arr, h, clear, fill, icon, plainChip, api, withBusy, gate, technical, kv, help } = U;
   const P = (window.TPMPages = window.TPMPages || {});
   const B = window.TPMBrands || {};
 
@@ -28,7 +28,7 @@
       title: 'DNS', easy: 'Address book (DNS)', icon: 'globe', brand: 'cloudflare', zone: 'internet',
       what: 'Cloudflare DNS answers the hostname with Cloudflare\'s own addresses: each published hostname is a proxied CNAME to <tunnel-id>.cfargotunnel.com.',
       easyWhat: 'Turns the name of your app into the address of Cloudflare, so visitors never learn your home address.',
-      why: 'Required for every public hostname. Local-only services do not use it.',
+      why: 'Required for every public hostname. A lookup, not a hop: the browser asks DNS where the name lives, then sends the request to Cloudflare. Local-only services do not use it.',
       connects: ['browser', 'edge'],
       fails: ['No record for the hostname (NXDOMAIN).', 'The record points at another tunnel or is not proxied (grey cloud).', 'A new record is still propagating (minutes).'],
       diagnose: ['Check health for a service checks its record through the Cloudflare API.', 'nslookup <hostname> 1.1.1.1 should return Cloudflare addresses.'],
@@ -138,8 +138,8 @@
       title: 'Identity provider (authentik)', easy: 'Sign-in check', icon: 'lock', zone: 'host',
       what: 'For applications protected on Identity & Access, Traefik asks authentik (its embedded outpost, through a ForwardAuth middleware) whether the visitor is signed in and allowed before the request reaches the application. Unknown visitors are sent to the authentik sign-in page (local accounts or Google).',
       easyWhat: 'Before a protected app opens, authentik checks who you are and whether you may open it.',
-      why: 'Optional: only applications you protected use it. Others are not affected.',
-      connects: ['middleware', 'service'],
+      why: 'Optional: only applications you protected use it. Others are not affected. It is a side call, not a hop: Traefik asks it and then forwards the request itself.',
+      connects: ['middleware'],
       fails: ['authentik stopped or not on the shared network: protected apps refuse requests (fail closed).', 'The application or provider is missing in authentik: 404 from the outpost.', 'The sign-in hostname itself protected: endless redirects.'],
       diagnose: ['Identity & Access > Run checks (sign-in redirect, loop detection, real sign-in evidence).', 'docker logs <authentik server>.'],
       docs: [['authentik forward auth (Traefik)', 'https://docs.goauthentik.io/add-secure-apps/providers/proxy/server_traefik/'], ['Traefik ForwardAuth', `${TR}/middlewares/http/forwardauth/`]],
@@ -190,7 +190,7 @@
   const TOOLS = ['docker', 'compose', 'socket-proxy', 'manager'];
   // Request-path health checks (POST /api/services/health) shown on the component they test.
   const HEALTH_NODE = { dns: 'dns', access: 'access', tunnel: 'tunnel', router: 'router', service: 'service', backend: 'network', http: 'app', public: 'edge' };
-  const HEALTH_STATUS = { ok: { tone: 'ok', label: 'Verified', icon: 'check-double' }, failed: { tone: 'err', label: 'Failed', icon: 'x' }, warning: { tone: 'warn', label: 'Warning', icon: 'alert' }, skipped: { tone: 'neutral', label: 'Not checked', icon: 'minus' }, auth: { tone: 'neutral', label: 'Login required', icon: 'lock' } };
+  const HEALTH_STATUS = { ok: { tone: 'ok', label: 'Verified', icon: 'check-double' }, failed: { tone: 'err', label: 'Failed', icon: 'x' }, warning: { tone: 'warn', label: 'Warning', icon: 'alert' }, skipped: { tone: 'neutral', label: 'Not checked', icon: 'minus' }, stopped: { tone: 'neutral', label: 'Application stopped', icon: 'pause' }, auth: { tone: 'neutral', label: 'Login required', icon: 'lock' } };
   const healthFor = (health, id) => (health ? arr(health.checks).find((x) => HEALTH_NODE[x.id] === id) : null);
 
   // --- Helpers ---------------------------------------------------------------------------------------------------------
@@ -220,38 +220,44 @@
   }
 
   // The short line under a node: what matters right now, for the whole deployment or for one followed service.
-  function nodeSub(id, c, m, flow) {
+  function nodeSub(id, c, m, flow, topo) {
     const f = c.facts || {};
     if (c.applicable === false) return flow && flow.exposure === 'local' && INFO[id].zone !== 'host' ? 'not used: local only' : 'not used';
     if (flow) {
       const host = arr(flow.hostnames)[0] || '';
       switch (id) {
         case 'browser': return flow.exposure === 'local' ? `http://${host} (this PC)` : `https://${host}${flow.pathPrefix || ''}`;
-        case 'dns': case 'edge': return flow.exposure === 'local' ? 'not used: local only' : host;
+        case 'dns': return flow.exposure === 'local' ? 'not used: local only' : `${host} → Cloudflare`;
+        case 'edge': return flow.exposure === 'local' ? 'not used: local only' : host;
         case 'access': return flow.exposure === 'access' ? 'login required' : flow.exposure === 'public' ? 'no login (public)' : 'not used';
         case 'tunnel': case 'cloudflared': return flow.exposure === 'local' ? 'not used: local only' : (f.tunnelName || f.container || '');
         case 'router': return flow.router ? `${flow.router.name}: ${flow.router.status}` : 'not loaded';
-        case 'middleware': return arr(flow.middlewares).join(', ') || 'none';
+        case 'middleware': return (topo && topo.chainText) || arr(flow.middlewares).join(', ') || 'none';
         case 'identity': return flow.auth === 'authentik' ? 'authentik sign-in required' : 'not used by this app';
         case 'service': return flow.service ? arr(flow.service.servers).join(', ') : 'not loaded';
         case 'network': return flow.target.type === 'docker' ? m.instance.proxyNetwork : flow.target.type === 'host' ? 'host.docker.internal' : 'LAN routing';
-        case 'app': return `${flow.target.host}:${flow.target.port}`;
+        case 'app': {
+          // The followed service's application state from the model (running, stopped on purpose, failed, external).
+          const ap = arr(f.applications).find((x) => x && x.name === flow.name);
+          return `${flow.target.host}:${flow.target.port}${flow.target.type === 'docker' ? '' : flow.target.type === 'host' ? ' (Windows)' : ' (LAN)'}${ap && ap.state !== 'running' && ap.text ? ` · ${String(ap.text).toLowerCase()}` : ''}`;
+        }
         default: break;
       }
     }
     switch (id) {
       case 'browser': return 'anywhere';
-      case 'dns': return arr(f.domains).map((d) => d.name).join(', ') || 'no domain';
+      case 'dns': return `${arr(f.domains).map((d) => d.name).join(', ') || 'no domain'} → Cloudflare`;
       case 'edge': return f.accountName || 'HTTPS';
-      case 'access': return 'per service';
+      case 'access': { const n = arr(m.flows).filter((x) => x.enabled && x.exposure === 'access').length; return n ? `${n} service(s) require a login` : 'Traefik dashboard login'; }
       case 'tunnel': return f.tunnelName || 'not recorded';
       case 'cloudflared': case 'socket-proxy': return f.container || '';
       case 'traefik': return `127.0.0.1:${m.instance.httpPort}${f.version ? ` · v${f.version}` : ''}`;
       case 'router': return `${arr(m.flows).filter((x) => x.enabled).length} service route(s)`;
       case 'middleware': return arr(f.middlewares).length ? `${arr(f.middlewares).length} loaded` : '';
       case 'service': return `${arr(m.flows).filter((x) => x.enabled).length} backend(s)`;
+      case 'identity': { const n = arr(m.flows).filter((x) => x.enabled && x.auth === 'authentik').length; return `${n} application(s) protected`; }
       case 'network': return m.instance.proxyNetwork;
-      case 'app': return `${arr(m.flows).length} service(s)`;
+      case 'app': { const n = f.counts || {}; const t = [n.running ? `${n.running} running` : '', n.stopped ? `${n.stopped} stopped` : '', n.external ? `${n.external} external` : '', n.problem ? `${n.problem} with a problem` : ''].filter(Boolean).join(' · '); return t ? `Route backends: ${t}` : `${arr(m.flows).length} service(s)`; }
       case 'docker': return f.serverVersion ? `Engine ${f.serverVersion}` : '';
       case 'compose': return f.project || '';
       default: return '';
@@ -259,43 +265,53 @@
   }
 
   // --- Diagram ---------------------------------------------------------------------------------------------------------
-  // compact: the Overview version (no lanes' explanations, no tools). onSelect(id) opens the details.
+  // The HTTP request line in forwarding order (L.pathTopology): only what is configured for the whole deployment or for
+  // the followed service. DNS hangs off the browser as a lookup made before the request; authentik hangs off the
+  // middleware (Traefik at Beginner) as a ForwardAuth side call. opts: { selected, flow, paused, onSelect, health }.
+  const DEST_TITLE = { docker: ['Application container', 'Your app'], host: ['Application on this PC', 'Your app on this PC'], lan: ['Device on your network', 'A device on your network'], mixed: ['Applications', 'Your apps'], none: ['Application', 'Your app'] };
+  const nodeTitle = (id, topo) => { if (id !== 'app' || !topo) return titleOf(id); const t = DEST_TITLE[topo.destination] || DEST_TITLE.none; return isEasy() ? t[1] : t[0]; };
+  // "Loaded" means Traefik accepted a route; only a real request (Check health) verifies that a backend answers.
+  function nodeStatus(id, c, hc) {
+    if (hc) return { ...HEALTH_STATUS[hc.state], ...(hc.resultLabel && hc.state !== 'ok' ? { label: hc.resultLabel } : {}) };
+    const st = L.componentStatus(c);
+    return ['router', 'middleware', 'service'].includes(id) && st.key === 'running' ? { ...st, label: 'Loaded' } : st;
+  }
   function diagram(m, opts = {}) {
     const byId = {}; arr(m.components).forEach((c) => { byId[c.id] = c; });
     const flow = opts.flow || null;
-    const blockedHealth = opts.health ? PATH.findIndex((id) => { const x = healthFor(opts.health, id); return x && x.state === 'failed'; }) : -1;
-    const blocked = blockedHealth >= 0 ? blockedHealth : L.firstBlocked(m.components, PATH);
+    const topo = L.pathTopology(m, flow, U.getLevel());
+    const order = [...(topo.lookup ? [topo.lookup] : []), ...topo.lanes.flatMap(([, , ids]) => ids)];
+    const blockedHealth = opts.health ? order.findIndex((id) => { const x = healthFor(opts.health, id); return x && x.state === 'failed'; }) : -1;
+    const blocked = blockedHealth >= 0 ? blockedHealth : L.firstBlocked(m.components, order);
     const buttons = [];
-    const wrap = h('div', { class: `xp-diagram${opts.compact ? ' compact' : ''}${opts.paused ? ' paused' : ''}`, role: 'group', 'aria-label': flow ? `Request path for ${flow.displayName}` : 'Request path from a browser to your applications' });
+    const wrap = h('div', { class: `xp-diagram${opts.paused ? ' paused' : ''}`, role: 'group', 'aria-label': flow ? `Request path for ${flow.displayName}` : 'Request path from a browser to your applications', 'data-destination': topo.destination });
+    const node = (id, extra = {}) => {
+      const c = byId[id]; const st = nodeStatus(id, c, healthFor(opts.health, id));
+      const pos = order.indexOf(id);
+      const btn = h('button', { type: 'button', class: `xp-node ${st.tone}${extra.cls ? ` ${extra.cls}` : ''}${opts.selected === id && !extra.mw ? ' selected' : ''}${blocked >= 0 && pos > blocked ? ' downstream' : ''}`,
+        'data-id': id, 'data-mw': extra.mw || null, 'aria-pressed': opts.selected === id && !extra.mw ? 'true' : 'false', 'aria-controls': 'xp-detail', onclick: () => opts.onSelect && opts.onSelect(id) },
+        h('span', { class: 'xp-icon' }, brandMark(extra.icon ? null : INFO[id].brand, extra.icon || INFO[id].icon)),
+        h('span', { class: 'xp-text' }, h('strong', null, extra.title || nodeTitle(id, topo)), h('span', { class: 'xp-sub' }, extra.sub !== undefined ? extra.sub : nodeSub(id, c, m, flow, topo))),
+        h('span', { class: 'xp-state' }, statusChip(st), dimStrip(c)));
+      buttons.push(btn);
+      return btn;
+    };
+    const side = (id, kind, label) => h('div', { class: `xp-side ${kind}` }, h('span', { class: 'xp-side-wire', 'aria-hidden': 'true' }), h('span', { class: 'xp-side-label' }, label), node(id, { cls: 'side' }));
+    const authMw = topo.chain.find((x) => L.isAuthMiddleware(x)) || topo.chain[0];
     let index = 0;
-    LANES.forEach(([zone, label, ids]) => {
-      const shown = ids.filter((id) => byId[id] && !(opts.compact && byId[id].applicable === false));
-      if (!shown.length) return;
-      // A lane whose components are all unused (e.g. Cloudflare in a local-only deployment) collapses to one line;
-      // its cards stay reachable through the detail links and the Expert data.
-      if (!flow && shown.every((id) => byId[id].applicable === false)) {
-        wrap.append(h('div', { class: `xp-lane ${zone} collapsed` }, h('div', { class: 'xp-lane-label' }, label),
-          h('p', { class: 'muted small' }, `${shown.map((id) => titleOf(id)).join(', ')}: not used by this deployment.`)));
-        index += shown.length;
-        return;
-      }
+    topo.lanes.forEach(([zone, label, ids]) => {
       const lane = h('div', { class: `xp-lane ${zone}` }, h('div', { class: 'xp-lane-label' }, label));
       const row = h('ol', { class: 'xp-row' });
-      shown.forEach((id, i) => {
-        const c = byId[id];
-        const hc = healthFor(opts.health, id);
-        // A backend check names its result (Timeout, Hostname rejected, ...) instead of a bare Failed.
-        const st = hc ? { ...HEALTH_STATUS[hc.state], ...(hc.resultLabel && hc.state !== 'ok' ? { label: hc.resultLabel } : {}) } : L.componentStatus(c);
-        const pos = PATH.indexOf(id);
-        const after = blocked >= 0 && pos > blocked;
-        const btn = h('button', { type: 'button', class: `xp-node ${st.tone}${opts.selected === id ? ' selected' : ''}${after ? ' downstream' : ''}`, 'data-id': id, 'aria-pressed': opts.selected === id ? 'true' : 'false',
-          'aria-controls': opts.compact ? null : 'xp-detail', onclick: () => opts.onSelect && opts.onSelect(id) },
-          h('span', { class: 'xp-icon' }, brandMark(INFO[id].brand, INFO[id].icon)),
-          h('span', { class: 'xp-text' }, h('strong', null, titleOf(id)), opts.compact ? null : h('span', { class: 'xp-sub' }, nodeSub(id, c, m, flow))),
-          h('span', { class: 'xp-state' }, statusChip(st), opts.compact ? null : dimStrip(c)));
-        buttons.push(btn);
-        const item = h('li', { class: 'xp-item' }, btn);
-        if (i < shown.length - 1) {
+      const items = ids.flatMap((id) => (id === 'middleware' && topo.chain.length ? topo.chain.map((mw, k) => ({ id, mw, k })) : [{ id }]));
+      items.forEach((it, i) => {
+        const auth = it.mw && L.isAuthMiddleware(it.mw);
+        const btn = it.mw ? node(it.id, { mw: it.mw, title: it.mw.replace(/@\w+$/, ''), sub: auth ? 'ForwardAuth: asks the sign-in provider' : `Middleware ${it.k + 1} of ${topo.chain.length}`, icon: auth ? 'lock' : null }) : node(it.id);
+        const stack = h('div', { class: 'xp-stack' }, btn);
+        if (it.id === 'browser' && topo.lookup) stack.append(side(topo.lookup, 'lookup', isEasy() ? 'First looks up where the name lives' : 'Looks up the name first (DNS answer, not a hop)'));
+        if (topo.auth && (it.mw ? it.mw === authMw : topo.auth.at === it.id)) stack.append(side('identity', 'auth', isEasy() ? 'Asks: is this visitor signed in?' : 'ForwardAuth: Traefik asks, then forwards'));
+        const item = h('li', { class: 'xp-item' }, stack);
+        if (i < items.length - 1) {
+          const pos = order.indexOf(it.id);
           const wire = h('span', { class: `xp-wire${blocked >= 0 && pos >= blocked ? ' blocked' : ''}`, 'aria-hidden': 'true' }, h('span', { class: 'packet' }));
           wire.firstChild.style.animationDelay = `${(index * 0.35).toFixed(2)}s`;
           item.append(wire);
@@ -309,22 +325,27 @@
     // A wire at the end of a wrapped line would point at nothing: hide it (recomputed when the width changes).
     const markWraps = () => $$('.xp-item', wrap).forEach((item) => {
       const wire = $('.xp-wire', item); const next = item.nextElementSibling;
-      // Wrapped: the next card starts a new line further left (in the one-column phone layout nothing wraps).
       if (wire) wire.classList.toggle('wrapped', !!next && next.offsetTop > item.offsetTop + 4 && next.offsetLeft < item.offsetLeft);
     });
     if (window.ResizeObserver) new ResizeObserver(() => markWraps()).observe(wrap);
     requestAnimationFrame(markWraps);
-    // Arrow keys move between the components in path order.
+    // Arrow keys move between the components in path order (side calls follow the component they hang off).
     wrap.addEventListener('keydown', (e) => {
       const keys = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1, Home: -999, End: 999 };
       if (!(e.key in keys)) return;
       const i = buttons.indexOf(document.activeElement);
       if (i < 0) return;
       e.preventDefault();
-      const next = Math.max(0, Math.min(buttons.length - 1, i + keys[e.key]));
-      buttons[next].focus();
+      buttons[Math.max(0, Math.min(buttons.length - 1, i + keys[e.key]))].focus();
     });
-    return wrap;
+    const missing = [...new Set(topo.notConfigured)].filter((id) => INFO[id]);
+    const hiddenNames = { router: 'router', middleware: 'middlewares', service: 'service', network: 'Docker network' };
+    return h('div', { class: 'xp-diagram-wrap' }, wrap,
+      h('div', { class: 'xp-notes small muted' },
+        missing.length ? h('p', { class: 'xp-notconf' }, flow ? `Not used by ${flow.displayName}: ` : 'Not configured in this deployment: ', missing.map((id, i) => [i ? ', ' : '', h('button', { type: 'button', class: 'link-btn', 'data-id': id, onclick: () => opts.onSelect && opts.onSelect(id) }, titleOf(id))]), '.') : null,
+        topo.levelHidden.length ? h('p', { class: 'xp-levelnote' }, `Beginner view: Traefik's ${topo.levelHidden.map((x) => hiddenNames[x] || x).join(', ')} are inside the Traefik step. Choose Intermediate or higher to see every step.`) : null,
+        flow && topo.chainText && !topo.chain.length && !isEasy() ? h('p', null, `Middleware order: ${topo.chainText}. Advanced shows each middleware as its own step.`) : null,
+        h('p', { class: 'xp-legend' }, 'Loaded: Traefik accepted the route. Running: the container or connector runs. Verified: a real check succeeded. Only a verified application proves that requests reach it (Check health).')));
   }
 
   function toolsRow(m, opts) {
@@ -355,6 +376,7 @@
         h('div', null, h('h2', { id: 'xp-detail-title', tabindex: '-1' }, titleOf(id)), h('p', { class: 'muted small' }, info.zone ? 'On the request path' : 'Tool or supporting component (not a hop)')),
         statusChip(st)),
       h('p', null, easy ? info.easyWhat : info.what),
+      id === 'app' ? h('div', { class: 'callout', role: 'note' }, h('p', null, 'Applications are optional. A stopped application is a normal state: it is shown in grey and never counts as an infrastructure problem; its network is checked once it runs. Red here means a specific application has a fault (missing container, crash, out of memory, failed health check, or running without the shared network).'), h('p', null, h('a', { href: '#applications' }, 'See every application on Applications'))) : null,
       c.applicable === false ? h('div', { class: 'callout' }, h('p', null, id === 'access' ? 'Not in use: no service asks for a Cloudflare Access login.' : 'Not used by this deployment (local only).')) : null,
       sec('Why it is here', h('p', null, info.why)),
       connects.length ? sec('Connects to', h('ul', { class: 'xp-connects' }, connects)) : null,
@@ -409,40 +431,38 @@
       h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn small', onclick: (e) => withBusy(e.currentTarget, async () => {
         const x = await api('GET', '/api/expert/config');
         view.files = arr(x.files);
-        fill(out, view.files.map((f) => technical(String(f.content || f.note || '').split('\n'), f.path)));
+        // Redraw the live section: the page may have been re-rendered (e.g. a level switch) while the files loaded.
+        if (out.isConnected) fill(out, view.files.map((f) => technical(String(f.content || f.note || '').split('\n'), f.path))); else render();
       }) }, icon('eye'), 'Show the files')), out);
   }
 
-  // --- Page ------------------------------------------------------------------------------------------------------------
+  // --- Section (embedded in the Overview page) ------------------------------------------------------------------------
   const view = { selected: '', flow: '', paused: false, stale: false, files: null, health: {} };
   try { view.paused = U.store('tpm.xp.paused') === '1'; } catch (e) { /* storage unavailable */ }
   let current = null;
-  let mainRef = null;
+  let hostRef = null;
 
   function render() {
-    const m = current; const main = mainRef;
-    if (!m || !main || !main.isConnected) return;
+    const m = current; const host = hostRef;
+    if (!m || !host || !host.isConnected) return;
     const flow = arr(m.flows).find((f) => f.name === view.flow) || null;
     const follow = h('select', { id: 'xp-follow' }, h('option', { value: '' }, 'The whole deployment'), arr(m.flows).map((f) => h('option', { value: f.name, selected: f.name === view.flow }, `${f.displayName} (${arr(f.hostnames)[0] || f.name})`)));
     follow.addEventListener('change', () => { view.flow = follow.value; render(); });
     const pause = h('button', { type: 'button', class: 'btn small ghost', 'aria-pressed': view.paused ? 'true' : 'false', onclick: () => { view.paused = !view.paused; U.store('tpm.xp.paused', view.paused ? '1' : '0'); render(); } }, icon(view.paused ? 'play' : 'pause'), view.paused ? 'Animate packets' : 'Pause animation');
     const onSelect = (id) => P.explorerSelect(id);
-    const blocked = L.firstBlocked(m.components, PATH);
-    const summary = blocked >= 0
-      ? h('div', { class: 'callout err', role: 'status' }, h('p', null, h('strong', null, `${titleOf(PATH[blocked])} needs attention. `), 'Requests stop here; the components after it are greyed out until it works.'))
-      : h('div', { class: 'callout', role: 'status' }, h('p', null, isEasy() ? 'Nothing is blocking the path that we know of. Green with two checks means verified; one check means running but not yet tested.' : 'No component reports a problem. Two checks: verified by a real check. One check: running, not yet verified. Grey: configured or not checked.'));
-    fill(main,
-      h('div', { class: 'page-head' }, h('div', null, h('div', { class: 'eyebrow' }, 'Operate'), h('h1', null, 'Infrastructure Explorer'),
-        h('p', null, isEasy() ? 'Follow a visit from a browser to your app. Select any box to learn what it does and how it is doing.' : 'Each component of the request path, what it does and what has actually been established about it.')),
-      h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: (e) => withBusy(e.currentTarget, () => load()) }, icon('refresh'), 'Refresh'))),
-      summary,
+    const order = PATH;
+    const blocked = L.firstBlocked(m.components, order);
+    fill(host,
+      h('div', { class: 'card-head' }, h('h2', { id: 'xp-title' }, 'Request flow'), help('reverse-proxy', 'Reverse proxy')),
+      U.guide('intermediate', h('p', { class: 'muted small' }, isEasy() ? 'Follow a visit from a browser to your app. Select any box to learn what it does and how it is doing.' : 'Each component a request passes, in order, with what has actually been established about it. Select one for details; follow one published service to see its own path.')),
+      blocked >= 0 ? h('div', { class: 'callout err', role: 'status' }, h('p', null, h('strong', null, `${titleOf(order[blocked])} needs attention. `), 'Requests stop here; the steps after it are greyed out until it works.')) : null,
       h('div', { class: 'xp-toolbar', 'data-xp-ready': view.stale ? null : 'true' }, h('label', { for: 'xp-follow' }, 'Follow a request to'), follow,
-        flow ? h('button', { type: 'button', class: 'btn small', onclick: (e) => withBusy(e.currentTarget, async () => { view.health[flow.name] = await api('POST', '/api/services/health', { name: flow.name }); render(); }) }, icon('pulse'), view.health[flow.name] ? 'Check again' : 'Check health') : null,
+        flow ? h('button', { type: 'button', class: 'btn small', 'aria-label': `Check health of ${flow.displayName}`, onclick: (e) => withBusy(e.currentTarget, async () => { view.health[flow.name] = await api('POST', '/api/services/health', { name: flow.name }); render(); }) }, icon('pulse'), view.health[flow.name] ? 'Check again' : 'Check health') : null,
         h('span', { class: 'grow' }), pause,
         h('span', { class: 'muted small' }, `Checked ${String(m.checkedAt || '').replace('T', ' ')}`)),
       h('div', { class: `xp-layout${view.selected ? '' : ' no-detail'}` },
         h('div', { class: 'xp-main' }, flow && view.health[flow.name] && P.healthList ? h('details', { class: 'more' }, h('summary', null, `Health of ${flow.displayName}: ${view.health[flow.name].performed} of ${view.health[flow.name].total} checks performed`), P.healthList(view.health[flow.name])) : null,
-          diagram(m, { selected: view.selected, flow, paused: view.paused, onSelect, health: flow ? view.health[flow.name] : null }), U.atLeast('intermediate') ? toolsRow(m, { selected: view.selected, onSelect }) : null),
+          diagram(m, { selected: view.selected, flow, paused: view.paused, onSelect, health: flow ? view.health[flow.name] : null }), U.atLeast('advanced') ? toolsRow(m, { selected: view.selected, onSelect }) : null),
         h('aside', { class: 'xp-detail card', id: 'xp-detail', 'aria-live': 'polite', 'aria-labelledby': view.selected ? 'xp-detail-title' : null, hidden: view.selected ? null : true }, detail(m, view.selected, flow))),
       routesTable(m), networkingCard(m), expertCard(),
       technical([JSON.stringify(m, null, 2)], 'Raw explorer data', 'expert'));
@@ -450,34 +470,27 @@
   P.explorerSelect = (id) => {
     view.selected = id; render();
     const t = $('#xp-detail-title'); if (t && window.matchMedia('(max-width: 960px)').matches) t.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    const b = $(`.xp-node[data-id="${id}"]`); if (b) b.focus();
+    const b = $(`.xp-node[data-id="${id}"]:not([data-mw])`) || $(`.xp-node[data-id="${id}"]`); if (b) b.focus();
   };
-  async function load() {
-    const next = await api('GET', '/api/infrastructure');
+  async function load(pre) {
+    const next = pre || await api('GET', '/api/infrastructure');
     // Another deployment was opened: forget what belonged to the previous one.
     if (current && current.instance.installPath !== next.instance.installPath) { view.files = null; view.flow = ''; view.selected = ''; view.health = {}; }
     current = next; view.stale = false; render(); return current;
   }
-
-  P.explorer = async (main, ctx, sub) => {
-    mainRef = main;
+  // Renders the request-flow section into host (a cached model at once, fresh data when it arrives). sub selects a
+  // component (#explorer/<component>). pre: an /api/infrastructure answer already fetched by the caller.
+  P.explorerSection = async (host, ctx, sub, pre) => {
+    // A render for a page the user already left (its host is detached) must not take the section over.
+    if (!host.isConnected) return null;
+    hostRef = host;
     if (sub && INFO[sub]) view.selected = sub;
-    // A cached model is shown at once and replaced by fresh data (marked data-xp-ready) when it arrives.
     view.stale = true;
-    if (!current) fill(main, h('div', { class: 'page-head' }, h('div', null, h('div', { class: 'eyebrow' }, 'Operate'), h('h1', null, 'Infrastructure Explorer'))), h('p', { class: 'muted' }, 'Reading Docker and Traefik…'));
-    else render();
-    await load();
-    if (ctx.state.sub === 'check' && P.runVerify) { await P.runVerify(ctx); }
+    if (current) render(); else fill(host, h('h2', { id: 'xp-title' }, 'Request flow'), h('p', { class: 'muted' }, 'Reading Docker and Traefik…'));
+    try { return await load(pre); } catch (e) { if (host.isConnected) fill(host, h('h2', { id: 'xp-title' }, 'Request flow'), h('div', { class: 'callout err' }, h('p', null, `The request flow is not available: ${e.message}`))); return null; }
   };
+  P.explorerModel = () => current;
 
-  // Small version for the Overview page; selecting a component opens the Explorer on it.
-  P.explorerMini = async (host, ctx) => {
-    try {
-      const m = current = await api('GET', '/api/infrastructure');
-      if (!host.isConnected) return;
-      fill(host, diagram(m, { compact: true, paused: view.paused, onSelect: (id) => ctx.navigate('explorer', id) }));
-      return m;
-    } catch (e) { if (host.isConnected) host.append(h('p', { class: 'muted small' }, `The detailed diagram is not available: ${e.message}`)); return null; }
-  };
+  // The page itself (#explorer, #explorer/<component>) is the Overview: webui\overview.js.
   P.explorerBrand = brandMark;
 })();

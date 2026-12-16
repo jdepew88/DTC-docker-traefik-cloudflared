@@ -4,6 +4,7 @@
   "id": "authentik",
   "name": "authentik",
   "category": "authentication",
+  "section": "identity",
   "group": "B",
   "description": "Identity provider with single sign-on, invitations, social logins (e.g. Google) and per-application policies. Runs a server, a worker and its own PostgreSQL (no Redis since 2025.10).",
   "maintainer": "Authentik Security",
@@ -261,6 +262,10 @@
   "resources": {
     "memoryMB": 1550,
     "diskMB": 1200
+  },
+  "download": {
+    "compressedMB": 831,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
   },
   "testStatus": {
     "static": "passed",

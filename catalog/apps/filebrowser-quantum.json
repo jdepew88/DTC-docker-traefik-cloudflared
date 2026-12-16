@@ -1,0 +1,151 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "filebrowser-quantum",
+  "name": "FileBrowser Quantum",
+  "category": "files",
+  "section": "storage",
+  "description": "Modern fork of File Browser: multiple sources, indexed search, previews, sharing and OIDC sign-in.",
+  "maintainer": "Graham Steffaniak and contributors",
+  "license": "Apache-2.0",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/gtsteffaniak/filebrowser"
+  },
+  "docs": [
+    {
+      "title": "Getting started (Docker)",
+      "url": "https://filebrowserquantum.com/en/docs/getting-started/docker/"
+    },
+    {
+      "title": "Configuration",
+      "url": "https://filebrowserquantum.com/en/docs/configuration/"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "untested",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "website": "https://filebrowserquantum.com",
+  "installable": true,
+  "aliases": [
+    "filebrowserquantum",
+    "quantum"
+  ],
+  "services": {
+    "app": {
+      "image": "gtstef/filebrowser:2.1.0-stable@sha256:17de8d0ac6a6bcfd5ef9aca43d6c0aa2fd031a07d6ee9b8a3b7c6c646efe35bf",
+      "role": "app",
+      "ports": [
+        {
+          "container": 80,
+          "protocol": "http",
+          "primary": true
+        }
+      ],
+      "environment": {
+        "FILEBROWSER_ADMIN_PASSWORD": "{{input:adminPassword}}",
+        "FILEBROWSER_CONFIG": "/home/filebrowser/config/config.yaml",
+        "TZ": "{{timezone}}"
+      },
+      "volumes": [
+        {
+          "name": "config",
+          "target": "/home/filebrowser/config",
+          "kind": "project",
+          "description": "config.yaml (edit it here).",
+          "source": "config"
+        },
+        {
+          "name": "data",
+          "target": "/home/filebrowser/data",
+          "kind": "volume",
+          "description": "Users, shares and search index."
+        },
+        {
+          "name": "files",
+          "target": "/folder",
+          "kind": "folder",
+          "description": "The files it serves.",
+          "input": "filesFolder"
+        }
+      ]
+    }
+  },
+  "inputs": [
+    {
+      "id": "filesFolder",
+      "type": "folder",
+      "label": "Folder to share",
+      "required": true,
+      "help": "An existing folder, e.g. D:\\Shared. Everything in it becomes visible to FileBrowser users."
+    },
+    {
+      "id": "adminPassword",
+      "type": "password",
+      "label": "Administrator password (user admin)",
+      "help": "At least 12 characters. Leave empty to generate one (shown once after installation)."
+    }
+  ],
+  "privileges": [],
+  "dependencies": [],
+  "security": [
+    "Every user can read the shared folder according to their permissions; do not share a whole drive."
+  ],
+  "authentication": {
+    "forwardAuth": "compatible",
+    "native": [
+      "local",
+      "oidc",
+      "proxy"
+    ],
+    "notes": [
+      "Supports proxy-header and OIDC sign-in; behind authentik, configure auth.methods.proxy."
+    ]
+  },
+  "limitations": [
+    "Identity checked: this is FileBrowser Quantum (gtsteffaniak/filebrowser), a separate project from the original File Browser (also in the catalog).",
+    "Indexing large Windows folders through Docker Desktop file sharing is slow; changes are picked up on the next index run."
+  ],
+  "files": [
+    {
+      "path": "config/config.yaml",
+      "content": "# FileBrowser Quantum configuration, generated once by the Deployment Manager. Edit freely: it is never overwritten.\nserver:\n  port: 80\n  database: /home/filebrowser/data/database.sqlite\n  sources:\n    - path: /folder\n      name: files\n      config:\n        defaultEnabled: true\nauth:\n  adminUsername: admin\n"
+    }
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Settings live in the volumes; an update changes only the pinned image."
+  },
+  "web": {
+    "service": "app",
+    "path": "/",
+    "localPort": 8088
+  },
+  "exposure": {
+    "default": "access"
+  },
+  "resources": {
+    "memoryMB": 150,
+    "diskMB": 352
+  },
+  "download": {
+    "compressedMB": 61,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "not-run",
+    "live": "not-run",
+    "date": "2026-11-28",
+    "notes": "New recipe: not yet installed on a test deployment."
+  },
+  "alternatives": [
+    "filebrowser"
+  ]
+}

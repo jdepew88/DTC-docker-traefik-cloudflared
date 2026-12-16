@@ -4,6 +4,7 @@
   "id": "authelia",
   "name": "Authelia",
   "category": "authentication",
+  "section": "identity",
   "group": "B",
   "description": "Lightweight single sign-on and two-factor portal for Traefik forward authentication, with file-backed users (no database or LDAP needed).",
   "maintainer": "Authelia contributors",
@@ -205,6 +206,10 @@
   "resources": {
     "memoryMB": 60,
     "diskMB": 60
+  },
+  "download": {
+    "compressedMB": 27,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
   },
   "testStatus": {
     "static": "passed",

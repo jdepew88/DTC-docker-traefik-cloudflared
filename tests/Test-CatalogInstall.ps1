@@ -167,6 +167,25 @@ function Test-AppFunction([string]$App, [string]$Project, [int]$Port, [string]$F
     }
     'romm' { $w = Wait-Http $Port '/api/heartbeat' { param($r) $r.Status -eq 200 } 300; return @($w.Ok, "/api/heartbeat: HTTP $($w.Response.Status)") }
     'mediafusion' { $w = Wait-Http $Port '/health' { param($r) $r.Status -eq 200 } 600; return @($w.Ok, "/health: HTTP $($w.Response.Status) $($w.Response.Body)") }
+    # Modular catalog (2026-11-28): each app's own health or API endpoint.
+    'sabnzbd' { $w = Wait-Http $Port '/api?mode=version&output=json' { param($r) $r.Status -eq 200 -and $r.Body -match '"version"' } 240; return @($w.Ok, "API version: $($w.Response.Body)") }
+    'qbittorrent' { $w = Wait-Http $Port '/api/v2/app/version' { param($r) $r.Status -in 200, 401, 403 } 240; return @($w.Ok, "Web API: HTTP $($w.Response.Status) (401/403 = sign-in required: the API answers)") }
+    { $_ -in 'prowlarr', 'radarr', 'sonarr' } { $w = Wait-Http $Port '/ping' { param($r) $r.Status -eq 200 -and $r.Body -match 'OK' } 300; return @($w.Ok, "/ping: $($w.Response.Body)") }
+    'seerr' { $w = Wait-Http $Port '/api/v1/status' { param($r) $r.Status -eq 200 -and $r.Body -match '"version"' } 300; return @($w.Ok, "/api/v1/status: $($w.Response.Body)") }
+    'navidrome' { $w = Wait-Http $Port '/ping' { param($r) $r.Status -eq 200 } 180; return @($w.Ok, "/ping: HTTP $($w.Response.Status)") }
+    'syncthing' { $w = Wait-Http $Port '/rest/noauth/health' { param($r) $r.Status -eq 200 -and $r.Body -match 'OK' } 180; return @($w.Ok, "health: $($w.Response.Body)") }
+    'filebrowser-quantum' { $w = Wait-Http $Port '/health' { param($r) $r.Status -eq 200 } 180; return @($w.Ok, "/health: HTTP $($w.Response.Status) $($w.Response.Body)") }
+    'audiobookshelf' { $w = Wait-Http $Port '/healthcheck' { param($r) $r.Status -eq 200 } 180; return @($w.Ok, "/healthcheck: HTTP $($w.Response.Status)") }
+    'actual-budget' { $w = Wait-Http $Port '/info' { param($r) $r.Status -eq 200 -and $r.Body -match 'build' } 180; return @($w.Ok, "/info: $($w.Response.Body)") }
+    'karakeep' { $w = Wait-Http $Port '/api/health' { param($r) $r.Status -eq 200 } 300; return @($w.Ok, "/api/health: HTTP $($w.Response.Status) $($w.Response.Body)") }
+    'seafile' { $w = Wait-Http $Port '/api2/ping/' { param($r) $r.Status -eq 200 -and $r.Body -match 'pong' } 600; return @($w.Ok, "/api2/ping/: $($w.Response.Body)") }
+    'code-server' { $w = Wait-Http $Port '/healthz' { param($r) $r.Status -eq 200 } 180; return @($w.Ok, "/healthz: $($w.Response.Body)") }
+    'element-synapse' {
+      # Element serves the generated configuration; the administrator account was created by the post-install step.
+      $w = Wait-Http $Port '/config.json' { param($r) $r.Status -eq 200 -and $r.Body -match 'm\.homeserver' } 180
+      return @($w.Ok, "/config.json: HTTP $($w.Response.Status)")
+    }
+    { $_ -in 'heimdall', 'it-tools', 'metube', 'fenrus', 'grocy', 'stirling-pdf', 'home-assistant', 'tvheadend' } { $w = Wait-Http $Port '/' { param($r) $r.Status -ge 200 -and $r.Status -lt 400 } 300; return @($w.Ok, "/: HTTP $($w.Response.Status)") }
     default { return @($true, 'no app-specific check') }
   }
 }
@@ -234,7 +253,10 @@ try {
     $sample = Join-Path $work "folder-$app"; New-Item -ItemType Directory -Force -Path $sample | Out-Null
     switch ($app) { 'authelia' { $inputs = @{ domain = 'example.test'; adminEmail = 'admin@example.test' } } 'immich' { $inputs = @{ enableMl = 'false' } }
       'filebrowser' { $inputs = @{ rootFolder = $sample } } 'hfs' { $inputs = @{ shareFolder = $sample } } 'plex' { $inputs = @{ mediaFolder = $sample; lanAccess = 'false' } }
-      'jellyfin' { $inputs = @{ mediaFolder = $sample } } 'channels-dvr' { $inputs = @{ recordingsFolder = $sample } } }
+      'jellyfin' { $inputs = @{ mediaFolder = $sample } } 'channels-dvr' { $inputs = @{ recordingsFolder = $sample } }
+      'navidrome' { $inputs = @{ musicFolder = $sample } } 'syncthing' { $inputs = @{ syncFolder = $sample; openSync = 'false' } } 'filebrowser-quantum' { $inputs = @{ filesFolder = $sample } }
+      'element-synapse' { $inputs = @{ serverName = 'matrix.example.test'; synapsePort = [string](Get-FreeTcpPort) } } 'seafile' { $inputs = @{ adminEmail = 'admin@example.test' } } 'rustdesk' { $inputs = @{ openOnLan = 'false' } }
+      'qbittorrent' { $inputs = @{ openPeerPort = 'false' } } 'tvheadend' { $inputs = @{ openHtsp = 'false' } } }
     # Memory of the services this installation runs (optional services switched off by an input are left out).
     $need = 0; $perService = $false
     foreach ($sp in $m.services.PSObject.Properties) {
@@ -261,9 +283,14 @@ try {
     if (-not $plan.Data.canApply) { continue }
     $ap = Invoke-WebUi $ui POST '/api/catalog/apply' @{ planId = $plan.Data.planId; confirm = $true; confirmPrivileges = $true }
     $installSec = [int]((Get-Date) - $t0).TotalSeconds
-    $httpOk = $headless -or ($ap.Data.health -and $ap.Data.health.http -and $ap.Data.health.http.result -in 'http', 'https')
-    Test-Condition "${app}: installed and healthy ($installSec s)" ($ap.Status -eq 200 -and $ap.Data.ok -and $ap.Data.health.running -and $httpOk) (@($ap.Data.steps | ForEach-Object { "$($_.name): $($_.status) $($_.message)" }) -join ' | ')
-    if (-not $ap.Data.ok) { continue }
+    # A failed apply has no health block: report its steps (or the error body) instead of stopping the whole run.
+    $apData = $(if ($ap.Data) { $ap.Data } else { [pscustomobject]@{} })
+    $apOk = [bool]($apData.PSObject.Properties['ok'] -and $apData.ok)
+    $health = $(if ($apData.PSObject.Properties['health']) { $apData.health } else { $null })
+    $httpOk = $headless -or ($health -and $health.PSObject.Properties['http'] -and $health.http -and $health.http.result -in 'http', 'https')
+    $apDetail = $(if ($apData.PSObject.Properties['steps']) { @($apData.steps | ForEach-Object { "$($_.name): $($_.status) $($_.message)" }) -join ' | ' } else { "HTTP $($ap.Status): $($ap.Body)" })
+    Test-Condition "${app}: installed and healthy ($installSec s)" ($ap.Status -eq 200 -and $apOk -and $health -and $health.running -and $httpOk) $apDetail
+    if (-not $apOk) { continue }
     $fn = Test-AppFunction $app $project $port $folder
     Test-Condition "${app}: works (its own API or log)" ([bool]$fn[0]) ([string]$fn[1])
     # Network isolation: databases, caches and brokers only on the private network.

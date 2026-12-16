@@ -4,6 +4,7 @@
   "id": "lldap",
   "name": "LLDAP (directory)",
   "category": "authentication",
+  "section": "identity",
   "group": "B",
   "description": "Optional lightweight LDAP directory with a web interface for users and groups, usable as a backend for authentik, Authelia and other apps. Neither authentik nor Authelia requires it.",
   "maintainer": "lldap contributors",
@@ -134,6 +135,10 @@
   "resources": {
     "memoryMB": 50,
     "diskMB": 60
+  },
+  "download": {
+    "compressedMB": 26,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
   },
   "testStatus": {
     "static": "passed",

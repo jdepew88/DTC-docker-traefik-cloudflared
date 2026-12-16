@@ -1,0 +1,130 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "grocy",
+  "name": "Grocy",
+  "category": "productivity",
+  "section": "household",
+  "description": "ERP beyond your fridge: groceries, stock, shopping lists, recipes, chores and batteries for the household.",
+  "maintainer": "Bernd Bestel (image: LinuxServer.io)",
+  "license": "MIT",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/linuxserver/docker-grocy"
+  },
+  "docs": [
+    {
+      "title": "LinuxServer.io documentation",
+      "url": "https://docs.linuxserver.io/images/docker-grocy/"
+    },
+    {
+      "title": "Grocy project",
+      "url": "https://grocy.info"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "untested",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "website": "https://grocy.info",
+  "installable": true,
+  "identifiedBy": [
+    "lscr.io/linuxserver/grocy",
+    "linuxserver/grocy",
+    "ghcr.io/linuxserver/grocy"
+  ],
+  "services": {
+    "app": {
+      "image": "lscr.io/linuxserver/grocy:v4.7.1-ls350@sha256:2529cef1cb8b8634ab0e4e90fa46d317671ebdb9e38ac43a3ae82e92a2e04b3e",
+      "role": "app",
+      "ports": [
+        {
+          "container": 80,
+          "protocol": "http",
+          "primary": true
+        }
+      ],
+      "environment": {
+        "PUID": "{{input:puid}}",
+        "PGID": "{{input:pgid}}",
+        "TZ": "{{timezone}}"
+      },
+      "volumes": [
+        {
+          "name": "config",
+          "target": "/config",
+          "kind": "volume",
+          "description": "Application settings and database."
+        }
+      ]
+    }
+  },
+  "inputs": [
+    {
+      "id": "puid",
+      "type": "text",
+      "label": "User ID inside the container (PUID)",
+      "default": "1000",
+      "pattern": "^[0-9]{1,6}$",
+      "help": "LinuxServer.io convention. On Docker Desktop, Windows folders ignore Linux ownership, so the default is right unless the files live on a Linux share."
+    },
+    {
+      "id": "pgid",
+      "type": "text",
+      "label": "Group ID inside the container (PGID)",
+      "default": "1000",
+      "pattern": "^[0-9]{1,6}$"
+    }
+  ],
+  "privileges": [],
+  "dependencies": [],
+  "security": [
+    "Default credentials: Grocy starts with user admin / password admin. Change the password immediately after installation."
+  ],
+  "authentication": {
+    "forwardAuth": "compatible",
+    "native": [
+      "local",
+      "reverse-proxy",
+      "ldap"
+    ],
+    "notes": [
+      "Grocy can trust a reverse-proxy user header (ReverseProxyAuthMiddleware) behind authentik."
+    ]
+  },
+  "limitations": [
+    "LinuxServer.io image: PUID/PGID choose the user inside the container; settings in /config stay in a Docker volume (reliable permissions and locking on Docker Desktop). Docker Mods are not enabled."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Settings live in the volumes; an update changes only the pinned image."
+  },
+  "web": {
+    "service": "app",
+    "path": "/",
+    "localPort": 9283
+  },
+  "exposure": {
+    "default": "access"
+  },
+  "resources": {
+    "memoryMB": 100,
+    "diskMB": 407
+  },
+  "download": {
+    "compressedMB": 83,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "not-run",
+    "live": "not-run",
+    "date": "2026-11-28",
+    "notes": "New recipe: not yet installed on a test deployment."
+  }
+}

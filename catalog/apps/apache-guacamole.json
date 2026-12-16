@@ -1,0 +1,214 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.25",
+  "id": "apache-guacamole",
+  "name": "Apache Guacamole",
+  "category": "tools",
+  "section": "identity",
+  "group": "D",
+  "description": "Remote desktop gateway in the browser: RDP, SSH and VNC to your computers without a client. PostgreSQL stores users and connections.",
+  "maintainer": "The Apache Software Foundation (apache/guacamole-client, apache/guacamole-server)",
+  "license": "Apache-2.0",
+  "source": {
+    "type": "curated",
+    "url": "https://guacamole.apache.org/"
+  },
+  "docs": [
+    {
+      "title": "Guacamole manual: installing with Docker",
+      "url": "https://guacamole.apache.org/doc/1.6.0/gug/guacamole-docker.html"
+    },
+    {
+      "title": "Guacamole manual: database authentication",
+      "url": "https://guacamole.apache.org/doc/1.6.0/gug/jdbc-auth.html"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "supported",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "installable": true,
+  "services": {
+    "guacamole": {
+      "image": "guacamole/guacamole:1.6.0@sha256:f344085e618bb05e22b964b0208dbd06d3468275bac70206f93805245e067b40",
+      "role": "app",
+      "label": "Guacamole web application",
+      "environment": {
+        "GUACD_HOSTNAME": "guacd",
+        "POSTGRESQL_HOSTNAME": "guacamole-db",
+        "POSTGRESQL_DATABASE": "guacamole_db",
+        "POSTGRESQL_USERNAME": "guacamole_user",
+        "POSTGRESQL_PASSWORD": "{{input:dbPassword}}",
+        "REMOTE_IP_VALVE_ENABLED": "true",
+        "WEBAPP_CONTEXT": "ROOT"
+      },
+      "ports": [
+        {
+          "container": 8080,
+          "protocol": "http",
+          "primary": true
+        }
+      ],
+      "dependsOn": [
+        {
+          "service": "guacamole-db",
+          "condition": "service_healthy"
+        },
+        {
+          "service": "guacd",
+          "condition": "service_started"
+        }
+      ],
+      "resources": {
+        "memoryMB": 512,
+        "diskMB": 600
+      }
+    },
+    "guacd": {
+      "image": "guacamole/guacd:1.6.0@sha256:8974eaa9ba32f713daf311e7cc8cd7e4cdfba1edea39eed75524e78ef4b08f4f",
+      "role": "support",
+      "label": "guacd (protocol proxy)",
+      "resources": {
+        "memoryMB": 128,
+        "diskMB": 300
+      }
+    },
+    "guacamole-db": {
+      "image": "postgres:16.16-alpine@sha256:1d5b02d3a9941fbd52437db4107f8c52d6297dac553ca1e5c299ebb3756b4857",
+      "role": "database",
+      "label": "PostgreSQL",
+      "stateful": true,
+      "environment": {
+        "POSTGRES_DB": "guacamole_db",
+        "POSTGRES_USER": "guacamole_user",
+        "POSTGRES_PASSWORD": "{{input:dbPassword}}"
+      },
+      "volumes": [
+        {
+          "name": "db",
+          "target": "/var/lib/postgresql/data",
+          "kind": "volume",
+          "description": "Users, connections and history (PostgreSQL)."
+        },
+        {
+          "name": "initdb",
+          "target": "/docker-entrypoint-initdb.d",
+          "kind": "volume",
+          "readOnly": true,
+          "backup": false,
+          "description": "The schema script written by the one-time setup job (re-creatable)."
+        }
+      ],
+      "dependsOn": [
+        {
+          "service": "guacamole-initdb",
+          "condition": "service_completed_successfully"
+        }
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "pg_isready -U guacamole_user -d guacamole_db"
+        ],
+        "interval": "10s",
+        "timeout": "5s",
+        "retries": 10,
+        "start_period": "20s"
+      },
+      "resources": {
+        "memoryMB": 256,
+        "diskMB": 300
+      }
+    },
+    "guacamole-initdb": {
+      "image": "guacamole/guacamole:1.6.0@sha256:f344085e618bb05e22b964b0208dbd06d3468275bac70206f93805245e067b40",
+      "role": "init",
+      "label": "Schema script (one-time)",
+      "lifecycle": "run-once",
+      "user": "0:0",
+      "entrypoint": [
+        "/bin/sh",
+        "-c"
+      ],
+      "command": [
+        "test -s /initdb/001-initdb.sql || /opt/guacamole/bin/initdb.sh --postgresql > /initdb/001-initdb.sql"
+      ],
+      "volumes": [
+        {
+          "name": "initdb",
+          "target": "/initdb",
+          "kind": "volume",
+          "backup": false
+        }
+      ],
+      "resources": {
+        "memoryMB": 64,
+        "diskMB": 10
+      }
+    }
+  },
+  "inputs": [
+    {
+      "id": "dbPassword",
+      "type": "generated",
+      "bytes": 24,
+      "label": "Database password"
+    }
+  ],
+  "privileges": [],
+  "dependencies": [
+    "PostgreSQL 16",
+    "guacd"
+  ],
+  "security": [
+    "The database schema creates the administrator guacadmin with the published password guacadmin. DTC's initialization replaces it before the application is published: it creates a DTC administrator with a generated password, then gives guacadmin an unknown password and disables it.",
+    "Guacamole opens remote desktops to the computers you configure in it: keep it behind authentik and prefer Network Level Authentication for RDP."
+  ],
+  "authentication": {
+    "forwardAuth": "compatible",
+    "native": [
+      "local"
+    ],
+    "notes": [
+      "Browser only: ForwardAuth with authentik in front, Guacamole's own login behind it."
+    ]
+  },
+  "initialization": {
+    "recipe": "guacamole-postgresql"
+  },
+  "limitations": [
+    "Only the PostgreSQL authentication back end is set up and initialized."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Read the upgrade notes: a new Guacamole version can need database schema upgrade scripts (not applied automatically)."
+  },
+  "web": {
+    "service": "guacamole",
+    "path": "/",
+    "localPort": 8080
+  },
+  "exposure": {
+    "default": "access"
+  },
+  "resources": {
+    "memoryMB": 960,
+    "diskMB": 1210
+  },
+  "download": {
+    "compressedMB": 1022,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "passed",
+    "live": "passed",
+    "date": "2026-11-25",
+    "notes": "The same images and layout as the 2026-11-20 installation (imported then); first-run initialization verified on disposable instances by tests\\Test-Initialization.ps1 -Live."
+  }
+}

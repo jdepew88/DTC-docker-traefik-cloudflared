@@ -4,6 +4,7 @@
   "id": "crowdsec",
   "name": "CrowdSec (detection)",
   "category": "security",
+  "section": "infrastructure",
   "group": "A",
   "description": "Security engine that reads Traefik's logs and detects attacks (scans, brute force, known exploits). Detection only here: nothing is blocked until you add a remediation component yourself.",
   "maintainer": "CrowdSec SAS and contributors",
@@ -196,6 +197,10 @@
   "resources": {
     "memoryMB": 240,
     "diskMB": 220
+  },
+  "download": {
+    "compressedMB": 182,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
   },
   "testStatus": {
     "static": "passed",

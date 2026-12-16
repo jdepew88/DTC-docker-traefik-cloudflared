@@ -78,6 +78,12 @@ function ConvertFrom-DockerInspect($C) {
     networks = $networks; exposed = @($exposed | Sort-Object { $_.port }); published = $published
     # Container-side mount paths only (never host paths or volume names): drift detection notices a lost mount.
     mounts = @(@(Get-Prop $C 'Mounts' @()) | ForEach-Object { [string](Get-Prop $_ 'Destination' '') } | Where-Object { $_ } | Sort-Object -Unique)
+    # For the discovery view only (never stored in a baseline): what holds the application's data. Bind sources are
+    # shown to the local user; anonymous volumes have a generated name.
+    storage = @(@(Get-Prop $C 'Mounts' @()) | Where-Object { [string](Get-Prop $_ 'Destination' '') } | ForEach-Object {
+        $type = [string](Get-Prop $_ 'Type' '')
+        [ordered]@{ type = $type; name = $(if ($type -eq 'volume') { [string](Get-Prop $_ 'Name' '') } else { '' }); source = $(if ($type -eq 'bind') { [string](Get-Prop $_ 'Source' '') } else { '' })
+          destination = [string](Get-Prop $_ 'Destination' ''); readOnly = (-not [bool](Get-Prop $_ 'RW' $true)) } })
     traefik = $traefik
     managedBy = (& $label 'org.traefik-proxy.app')
     # Reverse proxies, tunnel connectors and socket proxies are infrastructure, not applications to publish.

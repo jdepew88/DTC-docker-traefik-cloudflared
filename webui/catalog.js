@@ -6,13 +6,22 @@
   const L = window.TPMLogic;
   const U = window.TPMUI;
   const { $, arr, h, clear, fill, icon, plainChip, chip, toast, api, withBusy, field, gate, kv, technical, checkItem } = U;
+  // A long licence name is shortened on the card (full text on hover and under Details) so it cannot widen the page.
+  const licenceChip = (t) => (t && t.length > 40 ? h('span', { class: 'chip neutral clip', title: t }, t) : plainChip(t));
   const P = (window.TPMPages = window.TPMPages || {});
   const brand = (id, fallback) => (P.explorerBrand ? P.explorerBrand(id.replace(/-/g, ''), fallback) : icon(fallback));
   const head = (eyebrow, title, text, ...actions) => h('div', { class: 'page-head' },
     h('div', null, h('div', { class: 'eyebrow' }, eyebrow), h('h1', null, title), text ? h('p', null, text) : null),
     actions.length ? h('div', { class: 'actions' }, actions) : null);
   const CATEGORY = { monitoring: 'Monitoring', media: 'Media', management: 'Container management', authentication: 'Sign-in and identity', networking: 'Networking', tools: 'Tools', productivity: 'Productivity', communication: 'Communication', photos: 'Photos', dashboard: 'Dashboard', updates: 'Updates',
-    security: 'Security', passwords: 'Passwords', files: 'Files', development: 'Development', automation: 'Automation', games: 'Games', surveillance: 'Cameras' };
+    security: 'Security', passwords: 'Passwords', files: 'Files', development: 'Development', automation: 'Automation', games: 'Games', surveillance: 'Cameras', downloading: 'Downloading', household: 'Household' };
+  // Catalog sections (GET /api/catalog .sections) and verification classes; the fallbacks keep older servers working.
+  const SECTIONS = { infrastructure: 'Infrastructure and system management', identity: 'Authentication, networking and remote access', media: 'Media and entertainment', downloading: 'Downloading and media acquisition',
+    storage: 'Storage, documents and productivity', development: 'Development, automation and communication', household: 'Smart home and household management' };
+  const CLASSES = { verified: ['DTC Verified', 'ok', 'Installed and tested end to end on a disposable Windows Docker Desktop deployment.'], recipe: ['DTC Recipe Available', 'info', 'Curated recipe; full compatibility verification is not complete.'],
+    limited: ['Limited Compatibility', 'warn', 'Needs extra configuration or host capabilities Docker Desktop does not provide.'], external: ['External Repository', 'warn', 'From an external source; reviewed before installation, not verified by DTC.'],
+    custom: ['Custom Import', 'neutral', 'Your own configuration.'], reference: ['Reference only', 'neutral', 'Not installed on its own.'] };
+  const classChip = (c) => { const x = CLASSES[c] || [c, 'neutral', '']; return h('span', { class: `chip plain ${x[1]}`, 'data-class': c, title: x[2] }, x[0]); };
   const GROUPS = { A: 'A · Docker management, infrastructure and monitoring', B: 'B · Sign-in, passwords and directories', C: 'C · Media and personal libraries', D: 'D · Productivity, files and communication', E: 'E · Cameras and surveillance', '': 'Other' };
   const STATES = { '': 'Any state', available: 'Available', installed: 'Already installed', managed: 'Managed here', detected: 'Detected on this PC', manual: 'Requires manual setup', unsupported: 'Not supported on this PC' };
   const PRIV = { 'docker-socket': 'Controls Docker', 'host-network': 'Host network', device: 'Hardware devices', gpu: 'GPU', privileged: 'Privileged' };
@@ -22,7 +31,7 @@
   async function loadCatalog(ctx) { ctx.state.catalog = await api('GET', '/api/catalog'); return ctx.state.catalog; }
 
   // --- Catalog ---------------------------------------------------------------------------------------------------------
-  const filt = { q: '', cat: '', state: '' };
+  const filt = { q: '', cat: '', state: '', section: '', cls: '', win: '' };
   P.catalog = async (main, ctx) => {
     fill(main, head('Apps', 'App Catalog', 'Loading…'));
     const cat = await loadCatalog(ctx);
@@ -34,19 +43,31 @@
     q.addEventListener('input', () => { filt.q = q.value.trim().toLowerCase(); draw(); });
     sel.addEventListener('change', () => { filt.cat = sel.value; draw(); });
     stSel.addEventListener('change', () => { filt.state = stSel.value; draw(); });
+    const sections = cat.sections || SECTIONS;
+    const secSel = h('select', { id: 'cat-section' }, h('option', { value: '' }, 'All sections'), Object.entries(sections).filter(([k]) => k !== 'building-blocks').map(([k, v]) => h('option', { value: k, selected: filt.section === k }, v)));
+    const clsSel = h('select', { id: 'cat-class' }, h('option', { value: '' }, 'Any verification'), Object.entries(CLASSES).filter(([k]) => ['verified', 'recipe', 'limited'].includes(k)).map(([k, v]) => h('option', { value: k, selected: filt.cls === k }, v[0])));
+    const winSel = h('select', { id: 'cat-win' }, [['', 'Any compatibility'], ['supported', 'Supported on Windows'], ['untested', 'Not yet tested on Windows'], ['limited', 'Limited on Windows'], ['unsupported', 'Not supported on Windows']].map(([k, v]) => h('option', { value: k, selected: filt.win === k }, v)));
+    secSel.addEventListener('change', () => { filt.section = secSel.value; draw(); });
+    clsSel.addEventListener('change', () => { filt.cls = clsSel.value; draw(); });
+    winSel.addEventListener('change', () => { filt.win = winSel.value; draw(); });
     function draw() {
       const list = arr(cat.apps).filter((a) => (!filt.cat || a.category === filt.cat) && L.catalogStatusMatches(a, filt.state)
-        && (!filt.q || `${a.name} ${a.description} ${a.category} ${a.maintainer}`.toLowerCase().includes(filt.q)));
+        && (!filt.section || a.section === filt.section) && (!filt.cls || a.class === filt.cls) && (!filt.win || (a.platform && a.platform.support) === filt.win)
+        && (!filt.q || `${a.name} ${a.description} ${a.category} ${a.maintainer} ${arr(a.aliases).join(' ')}`.toLowerCase().includes(filt.q)));
       if (!list.length) { fill(gridHost, h('p', { class: 'empty' }, 'No app matches.')); return; }
-      fill(gridHost, Object.keys(GROUPS).map((g) => { const items = list.filter((a) => (a.group || '') === g); return items.length ? h('section', { class: 'cat-group', 'aria-label': GROUPS[g] }, h('h2', null, GROUPS[g]), h('div', { class: 'cat-grid' }, items.map((a) => appCard(a)))) : null; }));
+      // Grouped by catalog section; manifests from older servers without sections fall back to their group letter.
+      const keys = [...Object.keys(sections).filter((k) => k !== 'building-blocks'), ...Object.keys(GROUPS)];
+      fill(gridHost, keys.map((g) => { const items = list.filter((a) => (a.section ? a.section === g : (a.group || '') === g)); const title = sections[g] || GROUPS[g]; return items.length ? h('section', { class: 'cat-group', 'aria-label': title, 'data-section': g }, h('h2', null, `${title} (${items.length})`), h('div', { class: 'cat-grid' }, items.map((a) => appCard(a)))) : null; }));
     }
     const resHost = h('section', { class: 'card res-panel', 'aria-live': 'polite' }, h('p', { class: 'muted small' }, 'Checking free memory and disk…'));
     api('GET', '/api/system/resources').then((r) => { if (resHost.isConnected) fill(resHost, resourcePanel(r)); }).catch(() => clear(resHost));
     fill(main,
-      head('Apps', 'App Catalog', 'Curated applications, installed as ordinary Docker Compose projects in their own folders. They keep running, and stay yours, without this manager.',
-        h('a', { class: 'btn', href: '#apps' }, icon('box'), 'Installed apps')),
+      head('Apps', 'App Catalog', 'Curated applications, installed as ordinary Docker Compose projects in their own folders. They keep running, and stay yours, without this manager. Nothing is downloaded until you install an app: the catalog is a few hundred kilobytes of recipes; images come from their registries on demand.',
+        h('a', { class: 'btn', href: '#apps' }, icon('box'), 'Installed'), h('a', { class: 'btn', href: '#bundles' }, icon('list'), 'Bundles'), h('a', { class: 'btn', href: '#repositories' }, icon('network'), 'External repositories'), h('a', { class: 'btn', href: '#add' }, icon('plus'), 'Add application')),
       resHost,
-      h('div', { class: 'disc-toolbar' }, field({ id: 'cat-q', label: 'Search', control: q }), field({ id: 'cat-cat', label: 'Category', control: sel }), field({ id: 'cat-state', label: 'Installation state', control: stSel })),
+      h('div', { class: 'disc-toolbar' }, field({ id: 'cat-q', label: 'Search', control: q }), field({ id: 'cat-section', label: 'Section', control: secSel }), field({ id: 'cat-cat', label: 'Category', control: sel }), field({ id: 'cat-state', label: 'Installation state', control: stSel }),
+        field({ id: 'cat-class', label: 'Verification', control: clsSel }), field({ id: 'cat-win', label: 'Compatibility', control: winSel })),
+      cat.counts || arr(cat.apps).length ? h('p', { class: 'small muted', id: 'cat-counts' }, `${arr(cat.apps).length} applications: ${Object.keys(CLASSES).map((k) => [k, arr(cat.apps).filter((a) => a.class === k).length]).filter(([, n]) => n).map(([k, n]) => `${n} ${CLASSES[k][0]}`).join(', ')}. Only apps with a recorded live installation are DTC Verified.`) : null,
       gridHost,
       referenceSections(cat),
       gate('advanced', h('section', { class: 'card' }, h('h2', null, 'Catalog sources'),
@@ -82,12 +103,13 @@
         h('span', { class: 'grow' }), cg && cg.recommended ? plainChip('Recommended', 'ok') : null),
       h('p', null, a.description),
       cg && cg.note ? h('p', { class: 'small hint' }, cg.note) : null,
-      h('div', { class: 'chips' }, h('span', { class: `chip plain ${st.tone}`, 'data-status': st.key }, inst.installed ? inst.text : st.text), a.deprecated ? plainChip('Deprecated', 'err') : null, supportChip(a.platform),
+      h('div', { class: 'chips' }, h('span', { class: `chip plain ${st.tone}`, 'data-status': st.key }, inst.installed ? inst.text : st.text), a.class ? classChip(a.class) : null, a.deprecated ? plainChip('Deprecated', 'err') : null, supportChip(a.platform),
         a.installable ? h('span', { class: `chip plain ${ver.tone}`, 'data-verified': a.verification ? a.verification.live : 'unknown' }, ver.text) : null,
         st.manualSteps && a.installable ? plainChip('Setup steps after installing', 'neutral') : null,
         a.installable ? h('span', { class: `chip plain ${compat.tone}`, title: compat.detail || '', 'data-compat': compat.tone }, compat.text) : null,
-        a.headless ? plainChip('No web interface', 'neutral') : null, plainChip(a.license), arr(a.privileges).filter((p) => p.kind !== 'docker-socket').map((p) => plainChip(PRIV[p.kind] || p.kind, 'warn')), socket ? plainChip('Controls Docker', 'warn') : null,
-        a.resources && a.resources.memoryMB ? plainChip(`~${mb(a.resources.memoryMB)} RAM`) : null, a.installable && a.authentication ? plainChip(auth.text, auth.tone) : null),
+        a.headless ? plainChip('No web interface', 'neutral') : null, licenceChip(a.license), arr(a.privileges).filter((p) => p.kind !== 'docker-socket').map((p) => plainChip(PRIV[p.kind] || p.kind, 'warn')), socket ? plainChip('Controls Docker', 'warn') : null,
+        a.resources && a.resources.memoryMB ? plainChip(`~${mb(a.resources.memoryMB)} RAM`) : null, a.download && a.download.compressedMB ? h('span', { class: 'chip plain', title: 'Compressed image download (registry manifests); expanded on disk it is roughly 2-3 times larger.' }, `${mb(a.download.compressedMB)} download`) : null,
+        a.installable && a.authentication ? plainChip(auth.text, auth.tone) : null),
       arr(a.instances).length ? h('ul', { class: 'checks cat-instances' }, a.instances.map((x) => { const acc = L.catalogAccessText(x); return checkItem(acc.tone, `${x.project}${x.label ? ` (${x.label})` : ''}`, acc.text); })) : null,
       detected.length ? h('ul', { class: 'checks cat-detected', 'aria-label': `${a.name} found on this PC` }, detected.map((x) => checkItem('info', x.standalone ? `${x.container} (container)` : `${x.project} (Compose project)`,
         `${x.standalone ? 'Started without Docker Compose: inspect and route it; it cannot be adopted.' : 'Not managed here; nothing is changed unless you adopt it.'} ${arr(x.containers).map((c) => `${c.name}: ${c.state}`).join(', ')}`))) : null,
@@ -124,7 +146,9 @@
         ['Images', h('span', { class: 'mono small' }, arr(a.services).map((s) => `${s.name}: ${L.shortImage(s.image)}`).join('; '))],
         ['CPU architectures', arr(a.architectures).join(', ') || 'not declared'],
         ['Compatibility', a.installable ? `${compat.text}${compat.detail ? ` (${compat.detail})` : ''}` : 'Not assessed: not installable from the catalog'],
-        ['Requirements', `about ${mb(res.memoryMB || 0)} memory, ${mb(res.diskMB || 0)} disk${arr(a.dependencies).length ? `; also runs ${a.dependencies.join(', ')}` : ''}`],
+        ['Requirements', `about ${mb(res.memoryMB || 0)} memory, ${mb(res.diskMB || 0)} disk${arr(a.dependencies).length ? `; also runs ${a.dependencies.join(', ')}` : ''} (estimates${a.verification && a.verification.live === 'passed' ? ', checked during the live test' : ' from upstream guidance'})`],
+        ['Download', a.download && a.download.compressedMB ? `${mb(a.download.compressedMB)} compressed (${a.download.source}). Images are stored by Docker Desktop on its own disk, not in the app folder.` : 'unknown'],
+        ['Verification class', a.class ? `${(CLASSES[a.class] || [a.class])[0]}: ${(CLASSES[a.class] || ['', '', ''])[2]}` : '-'],
         ['Compose files', arr(a.components).map((c) => COMPONENT[c] || `compose.${c}.yaml`).join(', ') || 'compose.yaml'],
         ['Data', vols.length ? vols.map((v) => `${v.name} → ${v.target}`).join('; ') : 'none'],
         ['Sign-in', `${L.authFitText(auth).text}${arr(auth.native).length ? `; built in: ${auth.native.join(', ')}` : ''}`],

@@ -17,11 +17,8 @@
   };
 
   // --- Navigation ---------------------------------------------------------------------------------------------------------
-  const OPS_NAV = [
-    ['overview', 'Overview', 'home'], ['explorer', 'Infrastructure Explorer', 'network'], ['services', 'Services', 'list'], ['applications', 'Applications', 'box'], ['provision', 'New app', 'plus'], ['catalog', 'App Catalog', 'download'], ['apps', 'Installed apps', 'box'], ['identity', 'Identity & Access', 'lock'], ['cloudflare', 'Cloudflare', 'cloud'],
-    ['dashboard', 'Traefik Dashboard', 'gauge'], ['backups', 'Backups', 'archive'], ['diagnostics', 'Diagnostics', 'terminal'],
-    ['settings', 'Settings', 'settings'], ['help', 'Help and Learning', 'book'],
-  ];
+  // The sidebar groups (Manage, Infrastructure, Maintenance, Resources) and the hubs with tabs live in logic.js
+  // (NAV_GROUPS, NAV_HUBS). Every page keeps its own route; only where it is listed changed.
   const STEPS = [
     [1, 'Connect Cloudflare'], [2, 'Prepare Docker Desktop'], [3, 'Configure the deployment'], [4, 'Configure ingress'],
     [5, 'Review local infrastructure'], [6, 'Review Cloudflare changes'], [7, 'Install and verify'],
@@ -39,6 +36,8 @@
     if (location.hash === target) route(); else location.hash = target;
   }
   function route() {
+    // A new page: cancel the slow reads of the page being left (webui\ui.js newPage).
+    if (U.newPage) U.newPage();
     let { page, sub } = parseHash();
     const pages = window.TPMPages || {};
     if (!pages[page]) page = !state.session.chosen ? 'projects' : installed() ? 'overview' : 'setup';
@@ -48,11 +47,21 @@
     const changed = page !== state.page && state.routed;
     state.page = page; state.sub = sub; state.routed = true;
     renderNav();
+    if (navDrawerOpen) setDrawer(false, false);
     const main = $('#main');
+    // Reading pages (help, settings, setup) keep a reading width; operational pages use the available width.
+    main.dataset.page = page;
     // Each render gets its own container: a slower, older render (e.g. after a level switch) finishes into a detached
     // element instead of overwriting the page the user moved to.
     const host = h('div', { class: 'page' });
-    fill(main, host);
+    // A page that belongs to a hub with tabs (Overview, Applications) is shown under the hub's tab bar. The tabs are
+    // plain links to the pages' own routes, so every deep link (#apps/<name>, #install/<id>, #explorer) still works.
+    const tabs = installed() && state.session.chosen ? L.navTabs(page) : [];
+    if (tabs.length) {
+      const hub = L.NAV_HUBS[L.navHubFor(page)];
+      fill(main, h('nav', { class: 'hub-tabs tabs', 'aria-label': `${hub.label} sections` },
+        tabs.map((t) => h('a', { class: `tab ${t.current ? 'active' : ''}`, href: `#${t.page}`, 'aria-current': t.current ? 'page' : null }, t.label))), host);
+    } else fill(main, host);
     Promise.resolve(pages[page](host, ctx, sub)).catch((e) => { if (e && e.status !== 401) toast(e.message, true); });
     if (changed) { main.focus({ preventScroll: true }); window.scrollTo(0, 0); }
   }
@@ -60,51 +69,115 @@
 
   function stepStatusList() { return window.TPMPages && window.TPMPages.stepStatuses ? window.TPMPages.stepStatuses(ctx) : []; }
 
+  // --- Sidebar: expanded (icons and labels), compact (icons only) or hidden on desktop; a drawer on narrow windows ------
+  // The preference is remembered per browser (tpm.nav: expanded | compact; tpm.navHidden: 1). Without a saved choice
+  // the sidebar is compact in windows narrower than 1100px (side-by-side windows) and expanded otherwise.
+  const drawerQuery = window.matchMedia('(max-width: 760px)');
+  let navDrawerOpen = false;
+  function navWidthPref() { const v = U.store('tpm.nav'); return v === 'compact' || v === 'expanded' ? v : (window.innerWidth < 1100 ? 'compact' : 'expanded'); }
+  function applyNav() {
+    const body = document.body; const toggle = $('#nav-toggle'); const rail = $('#rail'); const backdrop = $('#nav-backdrop'); const content = $('.content-col');
+    if (!toggle || !rail) return;
+    const drawer = drawerQuery.matches;
+    body.dataset.navMode = drawer ? 'drawer' : 'docked';
+    let label; let expanded;
+    if (drawer) {
+      body.dataset.nav = navDrawerOpen ? 'open' : 'closed';
+      expanded = navDrawerOpen; label = navDrawerOpen ? 'Close navigation' : 'Open navigation';
+      rail.inert = !navDrawerOpen; if (content) content.inert = navDrawerOpen; backdrop.hidden = !navDrawerOpen;
+    } else {
+      const hidden = U.store('tpm.navHidden') === '1';
+      body.dataset.nav = hidden ? 'hidden' : navWidthPref();
+      expanded = !hidden; label = hidden ? 'Show navigation' : 'Hide navigation';
+      rail.inert = hidden; if (content) content.inert = false; backdrop.hidden = true;
+    }
+    toggle.setAttribute('aria-expanded', String(expanded)); toggle.setAttribute('aria-label', label); toggle.title = label;
+    if (!toggle.firstChild) toggle.append(icon('menu'));
+    const collapse = $('#rail-collapse');
+    if (collapse) {
+      const compact = body.dataset.nav === 'compact';
+      const t = compact ? 'Expand sidebar' : 'Collapse sidebar to icons';
+      fill(collapse, icon(compact ? 'chevrons-right' : 'chevrons-left'), h('span', { class: 'nav-label' }, compact ? 'Expand' : 'Collapse'));
+      collapse.setAttribute('aria-label', t); collapse.dataset.tip = t; collapse.setAttribute('aria-pressed', String(compact));
+    }
+    hideNavTip();
+  }
+  function setDrawer(open, focus = true) {
+    navDrawerOpen = open; applyNav();
+    if (!focus) return;
+    if (open) { const first = $('#rail a, #rail button'); if (first) first.focus(); } else $('#nav-toggle').focus();
+  }
+  function hideNavTip() { const t = $('#nav-tip'); if (t) t.hidden = true; }
+  function showNavTip(el) {
+    const t = $('#nav-tip'); const text = el.dataset.tip;
+    if (!t || !text || document.body.dataset.nav !== 'compact') { hideNavTip(); return; }
+    t.textContent = text; t.hidden = false;
+    const r = el.getBoundingClientRect();
+    t.style.top = `${Math.round(r.top + r.height / 2 - t.offsetHeight / 2)}px`; t.style.left = `${Math.round(r.right + 8)}px`;
+  }
+  function wireNav() {
+    $('#nav-toggle').addEventListener('click', () => {
+      if (drawerQuery.matches) { setDrawer(!navDrawerOpen); return; }
+      U.store('tpm.navHidden', U.store('tpm.navHidden') === '1' ? '0' : '1'); applyNav();
+    });
+    $('#nav-backdrop').addEventListener('click', () => setDrawer(false));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && navDrawerOpen && !document.querySelector('dialog[open]')) { e.preventDefault(); setDrawer(false); } });
+    const rail = $('#rail');
+    rail.addEventListener('click', (e) => {
+      if (e.target.closest('#rail-collapse')) { U.store('tpm.nav', document.body.dataset.nav === 'compact' ? 'expanded' : 'compact'); applyNav(); return; }
+      if (navDrawerOpen && e.target.closest('a')) setDrawer(false, false);
+    });
+    rail.addEventListener('mouseover', (e) => { const el = e.target.closest('[data-tip]'); if (el) showNavTip(el); });
+    rail.addEventListener('mouseout', (e) => { if (!e.relatedTarget || !rail.contains(e.relatedTarget)) hideNavTip(); });
+    rail.addEventListener('focusin', (e) => { const el = e.target.closest('[data-tip]'); if (el) showNavTip(el); else hideNavTip(); });
+    rail.addEventListener('focusout', hideNavTip);
+    rail.addEventListener('scroll', hideNavTip, { passive: true });
+    drawerQuery.addEventListener('change', () => { navDrawerOpen = false; applyNav(); });
+    let resizeQueued = false;
+    window.addEventListener('resize', () => { if (resizeQueued) return; resizeQueued = true; requestAnimationFrame(() => { resizeQueued = false; if (!U.store('tpm.nav')) applyNav(); }); });
+    applyNav();
+  }
+
+  function navLink(href, ic, label, current, extra) {
+    return h('a', { href, 'aria-current': current || null, 'data-tip': label }, ic, h('span', { class: 'nav-label' }, label, extra || null));
+  }
+  // `active`: the sidebar entry to highlight (by default the page itself; once installed, the page's hub).
+  function navList(items, active = state.page) { return h('ul', null, items.map(([id, label, ic]) => h('li', null, navLink(`#${id}`, icon(ic), label, active === id ? 'page' : null)))); }
+
   function renderNav() {
     const rail = clear($('#rail'));
     const mobile = clear($('#mobile-nav'));
-    const select = h('select', { 'aria-label': 'Go to' });
-    const add = (value, label, selected) => select.append(h('option', { value, selected }, label));
     const steps = stepStatusList();
-    rail.append(h('h2', null, 'Deployment'));
-    rail.append(h('ul', null, h('li', null, h('a', { href: '#projects', 'aria-current': state.page === 'projects' ? 'page' : null }, icon('folder'), state.session.chosen ? 'Switch deployment' : 'Choose a deployment'))));
-    add('projects', state.session.chosen ? 'Switch deployment' : 'Choose a deployment', state.page === 'projects');
+    const section = (t) => h('h2', null, t);
+    rail.append(section('Deployment'));
+    rail.append(h('ul', null, h('li', null, navLink('#projects', icon('folder'), state.session.chosen ? 'Switch deployment' : 'Choose a deployment', state.page === 'projects' ? 'page' : null))));
     if (!state.session.chosen) {
-      rail.append(h('h2', null, 'Also'));
-      rail.append(h('ul', null, [['help', 'Help and Learning', 'book'], ['settings', 'Settings', 'settings']].map(([id, label, ic]) => h('li', null, h('a', { href: `#${id}`, 'aria-current': state.page === id ? 'page' : null }, icon(ic), label)))));
-      add('help', 'Help and Learning', state.page === 'help'); add('settings', 'Settings', state.page === 'settings');
+      rail.append(section('Also'));
+      rail.append(navList([['help', 'Help & Learning', 'book'], ['settings', 'Settings', 'settings']]));
     } else if (installed()) {
-      rail.append(h('h2', null, 'Operate'));
-      rail.append(h('ul', null, OPS_NAV.map(([id, label, ic]) => h('li', null, h('a', { href: `#${id}`, 'aria-current': state.page === id ? 'page' : null }, icon(ic), label)))));
-      rail.append(h('h2', null, 'Installation'));
-      rail.append(h('ul', null, h('li', null, h('a', { href: '#setup', 'aria-current': state.page === 'setup' ? 'page' : null }, icon('rocket'), 'Setup journey'))));
-      OPS_NAV.forEach(([id, label]) => add(id, label, state.page === id));
-      add('setup', 'Setup journey', state.page === 'setup');
+      // Manage, Infrastructure, Maintenance, Resources. The Setup journey is reached from Settings and Help & Learning.
+      const active = L.navHubFor(state.page);
+      for (const g of L.NAV_GROUPS) { rail.append(section(g.label)); rail.append(navList(g.items, active)); }
     } else {
-      rail.append(h('h2', null, 'Installation'));
+      rail.append(section('Installation'));
       rail.append(h('ol', { class: 'rail-steps' }, STEPS.map(([n, title]) => {
         const st = steps[n - 1] || {};
-        return h('li', null, h('a', { href: `#setup/${n}`, 'aria-current': state.page === 'setup' && st.current ? 'step' : null },
-          h('span', { class: `step-num ${st.cls || ''}` }, st.cls === 'done' ? icon('check') : String(n)), h('span', null, title,
-            h('span', { class: 'sr-only' }, st.cls === 'done' ? ' (done)' : st.current ? ' (current step)' : ''))));
+        return h('li', null, navLink(`#setup/${n}`, h('span', { class: `step-num ${st.cls || ''}` }, st.cls === 'done' ? icon('check') : String(n)), title,
+          state.page === 'setup' && st.current ? 'step' : null, h('span', { class: 'sr-only' }, st.cls === 'done' ? ' (done)' : st.current ? ' (current step)' : '')));
       })));
-      rail.append(h('h2', null, 'Also'));
-      rail.append(h('ul', null, [['backups', 'Restore a backup', 'archive'], ['help', 'Help and Learning', 'book'], ['settings', 'Settings', 'settings']]
-        .map(([id, label, ic]) => h('li', null, h('a', { href: `#${id}`, 'aria-current': state.page === id ? 'page' : null }, icon(ic), label)))));
+      rail.append(section('Also'));
+      rail.append(navList([['backups', 'Restore a backup', 'archive'], ['help', 'Help & Learning', 'book'], ['settings', 'Settings', 'settings']]));
       rail.append(h('p', { class: 'rail-note' }, 'Nothing in Docker or Cloudflare changes until you approve it in steps 5 and 6.'));
-      STEPS.forEach(([n, title]) => add(`setup/${n}`, `${n}. ${title}${(steps[n - 1] || {}).cls === 'done' ? ' ✓' : ''}`, state.page === 'setup' && (steps[n - 1] || {}).current));
-      add('backups', 'Restore a backup', state.page === 'backups');
-      add('help', 'Help and Learning', state.page === 'help');
-      add('settings', 'Settings', state.page === 'settings');
     }
-    select.addEventListener('change', () => { const [p, s] = select.value.split('/'); navigate(p, s || ''); });
-    mobile.append(select);
+    rail.append(h('div', { class: 'rail-foot' }, h('button', { type: 'button', class: 'rail-collapse', id: 'rail-collapse' })));
     if (state.session.chosen && !installed()) {
       const done = steps.filter((s) => s.cls === 'done').length;
       const bar = h('div', { class: 'progress', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '7', 'aria-valuenow': String(done), 'aria-label': 'Setup progress' }, h('span'));
       bar.firstChild.style.width = `${Math.round((done / 7) * 100)}%`;
-      mobile.append(bar);
+      mobile.append(h('span', { class: 'small muted' }, `Setup: ${done} of 7 steps done`), bar);
     }
+    mobile.hidden = !mobile.firstChild;
+    applyNav();
   }
 
   function renderInstancePill() {
@@ -289,6 +362,7 @@
     if (q.get('level')) U.setLevel(q.get('level'));
     if (q.get('theme')) U.setTheme(q.get('theme'));
     U.wireDialogs();
+    wireNav();
     U.session.onSignedOut = showSignedOut;
     $$('input[name="detail-level"]').forEach((i) => i.addEventListener('change', () => { if (i.checked) U.setLevel(i.value); }));
     U.onLevelChange(() => { if (window.TPMPages && window.TPMPages.onLevelChange) window.TPMPages.onLevelChange(ctx); });

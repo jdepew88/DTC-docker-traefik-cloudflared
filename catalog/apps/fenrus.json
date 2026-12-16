@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "fenrus",
+  "name": "Fenrus",
+  "category": "dashboard",
+  "section": "infrastructure",
+  "description": "Personal home page and dashboard with smart apps, search and multiple user dashboards (revenz/Fenrus).",
+  "maintainer": "John Andrews (revenz)",
+  "license": "GPL-3.0",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/revenz/Fenrus"
+  },
+  "docs": [
+    {
+      "title": "Fenrus on GitHub",
+      "url": "https://github.com/revenz/Fenrus#readme"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "untested",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "website": "https://github.com/revenz/Fenrus",
+  "installable": true,
+  "aliases": [
+    "fenrus-dashboard"
+  ],
+  "services": {
+    "app": {
+      "image": "revenz/fenrus:26.10@sha256:7728749bb98c3b0862c853ebf9f741d7e43fddcd84a1ddb8ac73d03ae9741f99",
+      "role": "app",
+      "ports": [
+        {
+          "container": 3000,
+          "protocol": "http",
+          "primary": true
+        }
+      ],
+      "environment": {
+        "TZ": "{{timezone}}"
+      },
+      "volumes": [
+        {
+          "name": "data",
+          "target": "/app/data",
+          "kind": "volume",
+          "description": "Users, dashboards and settings."
+        },
+        {
+          "name": "images",
+          "target": "/app/wwwroot/images",
+          "kind": "volume",
+          "description": "Uploaded icons and backgrounds."
+        }
+      ]
+    }
+  },
+  "inputs": [],
+  "privileges": [],
+  "dependencies": [],
+  "security": [
+    "Create the administrator account immediately after installation: until then anyone who reaches the page can claim it."
+  ],
+  "authentication": {
+    "forwardAuth": "caution",
+    "native": [
+      "local",
+      "oidc"
+    ],
+    "notes": [
+      "Fenrus has its own accounts (the first account created becomes the administrator) and supports OIDC."
+    ]
+  },
+  "limitations": [
+    "Identity checked: this is revenz/Fenrus (the dashboard), not other projects named Fenrir/Fenrus."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Settings live in the volumes; an update changes only the pinned image."
+  },
+  "web": {
+    "service": "app",
+    "path": "/",
+    "localPort": 3020
+  },
+  "exposure": {
+    "default": "access"
+  },
+  "resources": {
+    "memoryMB": 200,
+    "diskMB": 500
+  },
+  "download": {
+    "compressedMB": 120,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "not-run",
+    "live": "not-run",
+    "date": "2026-11-28",
+    "notes": "New recipe: not yet installed on a test deployment."
+  },
+  "alternatives": [
+    "homepage",
+    "heimdall"
+  ]
+}

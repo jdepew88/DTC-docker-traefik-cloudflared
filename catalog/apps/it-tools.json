@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "it-tools",
+  "name": "IT-Tools",
+  "category": "tools",
+  "section": "development",
+  "description": "Collection of handy developer and IT tools in the browser (encoders, converters, generators, network calculators). Runs entirely in the browser; no data is stored.",
+  "maintainer": "Corentin Thomasset",
+  "license": "GPL-3.0",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/CorentinTh/it-tools"
+  },
+  "docs": [
+    {
+      "title": "IT-Tools on GitHub",
+      "url": "https://github.com/CorentinTh/it-tools#readme"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "untested",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "website": "https://it-tools.tech",
+  "installable": true,
+  "services": {
+    "app": {
+      "image": "corentinth/it-tools:latest@sha256:8b8128748339583ca951af03dfe02a9a4d7363f61a216226fc28030731a5a61f",
+      "role": "app",
+      "ports": [
+        {
+          "container": 80,
+          "protocol": "http",
+          "primary": true
+        }
+      ],
+      "resources": {
+        "memoryMB": 20,
+        "diskMB": 60
+      }
+    }
+  },
+  "inputs": [],
+  "privileges": [],
+  "dependencies": [],
+  "security": [],
+  "authentication": {
+    "forwardAuth": "compatible",
+    "native": [],
+    "notes": [
+      "No sign-in and no stored data."
+    ]
+  },
+  "limitations": [
+    "The upstream image has no version tags: the pinned digest is today's \"latest\"."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Stateless: an update changes only the image (the project publishes no version tags; \"latest\" is pinned by digest)."
+  },
+  "web": {
+    "service": "app",
+    "path": "/",
+    "localPort": 8480
+  },
+  "exposure": {
+    "default": "access"
+  },
+  "resources": {
+    "memoryMB": 20,
+    "diskMB": 255
+  },
+  "download": {
+    "compressedMB": 22,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "not-run",
+    "live": "not-run",
+    "date": "2026-11-28",
+    "notes": "New recipe: not yet installed on a test deployment."
+  }
+}

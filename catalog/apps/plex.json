@@ -4,6 +4,7 @@
   "id": "plex",
   "name": "Plex Media Server",
   "category": "media",
+  "section": "media",
   "group": "C",
   "description": "Organizes your movies, TV shows and music and streams them to Plex apps on TVs, phones and browsers. Official Plex image with the server built in (pinned version).",
   "maintainer": "Plex, Inc.",
@@ -198,6 +199,10 @@
   "resources": {
     "memoryMB": 500,
     "diskMB": 1500
+  },
+  "download": {
+    "compressedMB": 155,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
   },
   "testStatus": {
     "static": "passed",

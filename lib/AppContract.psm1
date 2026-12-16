@@ -216,7 +216,8 @@ function Test-ContractRegistry($Registry) {
     $mode = [string](Get-AcProp $i 'mode' '')
     if ($mode -notin 'integrated', 'observed') { $null = $e.Add("instance '$id': mode must be integrated or observed (managed instances live in apps.json)") }
     $t = Get-AcProp $i 'target' $null
-    if (-not [string](Get-AcProp $t 'container' '') -and -not [string](Get-AcProp $t 'project' '')) { $null = $e.Add("instance '$id' names no container or Compose project") }
+    $ep = Get-AcProp $i 'endpoint' $null
+    if (-not [string](Get-AcProp $t 'container' '') -and -not [string](Get-AcProp $t 'project' '') -and -not ([string](Get-AcProp $ep 'host' '') -and [int](Get-AcProp $ep 'port' 0) -gt 0)) { $null = $e.Add("instance '$id' names no container, Compose project or service address") }
     foreach ($g in @(Get-AcProp $i 'integrations' @())) {
       if ([string](Get-AcProp $g 'integrationId' '') -notmatch '^int-[0-9a-f]{12}$') { $null = $e.Add("instance '$id': integration id is invalid") }
       if ($mode -eq 'observed') { $null = $e.Add("instance '$id' is observed and cannot own integrations") }
@@ -333,7 +334,10 @@ function Get-ApplicationInventory {
     $null = $apps.Add([ordered]@{ instanceId = [string]$i.instanceId; name = [string]$i.name; mode = $mode; authority = (Get-AcProp $i 'authority' $null)
         recipe = 'none'; trust = [ordered]@{ level = 'external'; status = 'not-applicable'; reasons = @('Installed by another tool: DTC did not choose its images or settings.') }
         project = [string](Get-AcProp $t 'project' ''); containers = @($members | ForEach-Object { [ordered]@{ name = [string]$_.name; state = [string]$_.state; health = [string](Get-AcProp $_ 'health' '') } })
-        routes = @(& $routesFor $hosts ([string]$i.instanceId)); integrations = @(Get-AcProp $i 'integrations' @()); rights = $script:ModeRights[$mode]; found = [bool]$c })
+        routes = @(& $routesFor $hosts ([string]$i.instanceId)); integrations = @(Get-AcProp $i 'integrations' @()); rights = $script:ModeRights[$mode]
+        # A connected service (outside this Docker engine) has an address instead of containers.
+        kind = [string](Get-AcProp $i 'kind' 'container'); endpoint = (Get-AcProp $i 'endpoint' $null)
+        found = [bool]($c -or [string](Get-AcProp (Get-AcProp $i 'endpoint' $null) 'host' '')) })
   }
   # Everything else running on this engine: candidates to integrate or observe (grouped by Compose project).
   $own = @($OwnContainers)

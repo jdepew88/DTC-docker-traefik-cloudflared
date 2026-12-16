@@ -1,0 +1,173 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "qbittorrent",
+  "name": "qBittorrent",
+  "category": "downloading",
+  "section": "downloading",
+  "description": "BitTorrent client with a web interface, RSS, search and categories.",
+  "maintainer": "qBittorrent project (image: LinuxServer.io)",
+  "license": "GPL-2.0-or-later",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/linuxserver/docker-qbittorrent"
+  },
+  "docs": [
+    {
+      "title": "LinuxServer.io documentation",
+      "url": "https://docs.linuxserver.io/images/docker-qbittorrent/"
+    },
+    {
+      "title": "qBittorrent wiki",
+      "url": "https://github.com/qbittorrent/qBittorrent/wiki"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "untested",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "website": "https://www.qbittorrent.org",
+  "installable": true,
+  "identifiedBy": [
+    "lscr.io/linuxserver/qbittorrent",
+    "linuxserver/qbittorrent",
+    "ghcr.io/linuxserver/qbittorrent"
+  ],
+  "services": {
+    "app": {
+      "image": "lscr.io/linuxserver/qbittorrent:5.3.0_v2.1.2-ls487@sha256:3d4c4545d51a690a0df15a2ff99038823a88a9822df8e794526447b9afbd7384",
+      "role": "app",
+      "ports": [
+        {
+          "container": 8080,
+          "protocol": "http",
+          "primary": true
+        },
+        {
+          "container": 6881,
+          "protocol": "tcp",
+          "publish": {
+            "address": "lan",
+            "hostPort": 6881,
+            "when": "openPeerPort"
+          }
+        },
+        {
+          "container": 6881,
+          "protocol": "udp",
+          "publish": {
+            "address": "lan",
+            "hostPort": 6881,
+            "when": "openPeerPort"
+          }
+        }
+      ],
+      "environment": {
+        "PUID": "{{input:puid}}",
+        "PGID": "{{input:pgid}}",
+        "TZ": "{{timezone}}",
+        "WEBUI_PORT": "8080",
+        "TORRENTING_PORT": "6881"
+      },
+      "volumes": [
+        {
+          "name": "config",
+          "target": "/config",
+          "kind": "volume",
+          "description": "Application settings and database."
+        },
+        {
+          "name": "data",
+          "target": "/data",
+          "kind": "volume",
+          "description": "Downloads (data/downloads) and, optionally, your library.",
+          "input": "dataFolder"
+        }
+      ]
+    }
+  },
+  "inputs": [
+    {
+      "id": "puid",
+      "type": "text",
+      "label": "User ID inside the container (PUID)",
+      "default": "1000",
+      "pattern": "^[0-9]{1,6}$",
+      "help": "LinuxServer.io convention. On Docker Desktop, Windows folders ignore Linux ownership, so the default is right unless the files live on a Linux share."
+    },
+    {
+      "id": "pgid",
+      "type": "text",
+      "label": "Group ID inside the container (PGID)",
+      "default": "1000",
+      "pattern": "^[0-9]{1,6}$"
+    },
+    {
+      "id": "dataFolder",
+      "type": "folder",
+      "label": "Shared media and downloads folder (optional)",
+      "required": false,
+      "help": "One folder that holds both downloads/ and your library folders (e.g. D:\\Data with D:\\Data\\downloads and D:\\Data\\media). Use the same folder in every download and media app so their paths match. Empty = a Docker volume of this app only."
+    },
+    {
+      "id": "openPeerPort",
+      "type": "boolean",
+      "label": "Open the peer port 6881 on the network",
+      "default": "false",
+      "help": "Improves connectivity; the router must forward it for peers on the internet."
+    }
+  ],
+  "privileges": [],
+  "dependencies": [],
+  "security": [
+    "The web interface prints a temporary administrator password in the container log on first start: sign in with user admin and that password, then set your own.",
+    "Downloader interfaces are kept local by default and should not be published publicly.",
+    "Downloads go through this PC's own internet connection; for torrents, use the Deluge VPN entry (Gluetun) or your own VPN."
+  ],
+  "authentication": {
+    "forwardAuth": "caution",
+    "native": [
+      "local"
+    ],
+    "notes": [
+      "*arr apps call its API with its own user and password; publish it only behind authentik with an API bypass, or keep it local."
+    ]
+  },
+  "limitations": [
+    "Hardlinks and instant moves work only when downloads and the library are in the same mounted folder (the shared data folder); Windows folders shared into Docker Desktop do not support hardlinks, so imports are copied there.",
+    "Point the download path in qBittorrent at /data/downloads so the media apps see the same path.",
+    "LinuxServer.io image: PUID/PGID choose the user inside the container; settings in /config stay in a Docker volume (reliable permissions and locking on Docker Desktop). Docker Mods are not enabled."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Settings live in the volumes; an update changes only the pinned image."
+  },
+  "web": {
+    "service": "app",
+    "path": "/",
+    "localPort": 8180
+  },
+  "exposure": {
+    "default": "local"
+  },
+  "resources": {
+    "memoryMB": 300,
+    "diskMB": 445
+  },
+  "download": {
+    "compressedMB": 98,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "passed",
+    "live": "passed",
+    "date": "2026-12-01",
+    "notes": "Installed in isolation on a disposable deployment: plan, health, its own API or log, network isolation, modular stack on disk, stop/start, Traefik file route, backup and restore, removal with data (2026-12-01)."
+  }
+}

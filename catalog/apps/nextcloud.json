@@ -4,6 +4,7 @@
   "id": "nextcloud",
   "name": "Nextcloud",
   "category": "files",
+  "section": "storage",
   "group": "D",
   "description": "Your own file sync and sharing cloud with calendars, contacts and office apps. Modular stack: Nextcloud (Apache), background jobs (cron), PostgreSQL and Valkey for caching and file locking.",
   "maintainer": "Nextcloud GmbH and community",
@@ -271,6 +272,10 @@
   "resources": {
     "memoryMB": 1010,
     "diskMB": 1960
+  },
+  "download": {
+    "compressedMB": 1138,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
   },
   "testStatus": {
     "static": "passed",

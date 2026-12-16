@@ -4,6 +4,7 @@
   "id": "n8n",
   "name": "n8n",
   "category": "automation",
+  "section": "development",
   "group": "D",
   "description": "Workflow automation with a visual editor and hundreds of integrations. n8n 2.x (stable line) with its own PostgreSQL; no integration is enabled until you add credentials yourself.",
   "maintainer": "n8n GmbH",
@@ -202,6 +203,10 @@
   "resources": {
     "memoryMB": 600,
     "diskMB": 1200
+  },
+  "download": {
+    "compressedMB": 419,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
   },
   "testStatus": {
     "static": "passed",

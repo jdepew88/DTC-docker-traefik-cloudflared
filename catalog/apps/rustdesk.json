@@ -1,0 +1,176 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "rustdesk",
+  "name": "RustDesk Server",
+  "category": "networking",
+  "section": "identity",
+  "description": "Self-hosted ID/rendezvous (hbbs) and relay (hbbr) server for RustDesk remote desktop clients, so connections do not use the public RustDesk servers.",
+  "maintainer": "Purslane Ltd. and contributors",
+  "license": "AGPL-3.0",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/rustdesk/rustdesk-server"
+  },
+  "docs": [
+    {
+      "title": "Self-host with Docker",
+      "url": "https://rustdesk.com/docs/en/self-host/rustdesk-server-oss/docker/"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "limited",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64",
+    "arm/v7"
+  ],
+  "website": "https://rustdesk.com",
+  "installable": true,
+  "services": {
+    "hbbs": {
+      "image": "rustdesk/rustdesk-server:1.1.16@sha256:8ecdab65deb7c84652a626380e31d11a8f1fbafd97916d57f95c20628f943c00",
+      "role": "app",
+      "label": "ID / rendezvous server (hbbs)",
+      "command": [
+        "hbbs"
+      ],
+      "ports": [
+        {
+          "container": 21115,
+          "protocol": "tcp",
+          "publish": {
+            "address": "lan",
+            "hostPort": 21115,
+            "when": "openOnLan"
+          }
+        },
+        {
+          "container": 21116,
+          "protocol": "tcp",
+          "publish": {
+            "address": "lan",
+            "hostPort": 21116,
+            "when": "openOnLan"
+          }
+        },
+        {
+          "container": 21116,
+          "protocol": "udp",
+          "publish": {
+            "address": "lan",
+            "hostPort": 21116,
+            "when": "openOnLan"
+          }
+        }
+      ],
+      "volumes": [
+        {
+          "name": "data",
+          "target": "/root",
+          "kind": "volume",
+          "description": "Server key pair (id_ed25519) and peer database. Clients need the public key."
+        }
+      ],
+      "dependsOn": [
+        {
+          "service": "hbbr",
+          "condition": "service_started"
+        }
+      ],
+      "resources": {
+        "memoryMB": 30,
+        "diskMB": 20
+      }
+    },
+    "hbbr": {
+      "image": "rustdesk/rustdesk-server:1.1.16@sha256:8ecdab65deb7c84652a626380e31d11a8f1fbafd97916d57f95c20628f943c00",
+      "role": "support",
+      "label": "Relay server (hbbr)",
+      "command": [
+        "hbbr"
+      ],
+      "ports": [
+        {
+          "container": 21117,
+          "protocol": "tcp",
+          "publish": {
+            "address": "lan",
+            "hostPort": 21117,
+            "when": "openOnLan"
+          }
+        }
+      ],
+      "volumes": [
+        {
+          "name": "data",
+          "target": "/root",
+          "kind": "volume",
+          "description": "Shared with hbbs."
+        }
+      ],
+      "resources": {
+        "memoryMB": 30,
+        "diskMB": 10
+      }
+    }
+  },
+  "inputs": [
+    {
+      "id": "openOnLan",
+      "type": "boolean",
+      "label": "Open the RustDesk ports (21115-21117) on the network",
+      "default": "true",
+      "help": "Clients connect to these ports directly; they are not web traffic and cannot go through Traefik or Cloudflare Tunnel."
+    }
+  ],
+  "privileges": [],
+  "dependencies": [],
+  "security": [
+    "Remote-desktop access to every client that uses this server: set the key on clients and keep the relay off the internet unless you need it.",
+    "Opening the ports to the internet needs port forwarding on your router, which DTC never changes."
+  ],
+  "authentication": {
+    "forwardAuth": "not-applicable",
+    "native": [
+      "key"
+    ],
+    "notes": [
+      "Clients trust the server by its public key (id_ed25519.pub in the data volume). Without the key setting on clients, anyone can use the server."
+    ]
+  },
+  "limitations": [
+    "Docker Desktop publishes the ports through its own proxy: clients on the LAN connect to this PC's address; NAT hole punching from the internet is less reliable than on a Linux host.",
+    "The web client and API server are part of RustDesk Server Pro, not this open-source server.",
+    "Windows Firewall must allow the published ports for other devices."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Settings live in the volumes; an update changes only the pinned image."
+  },
+  "web": {
+    "service": "hbbs",
+    "headless": true
+  },
+  "exposure": {
+    "default": "local"
+  },
+  "resources": {
+    "memoryMB": 60,
+    "diskMB": 215
+  },
+  "download": {
+    "compressedMB": 6,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "not-run",
+    "live": "not-run",
+    "date": "2026-11-28",
+    "notes": "New recipe: not yet installed on a test deployment."
+  }
+}

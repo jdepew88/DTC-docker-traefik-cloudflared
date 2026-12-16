@@ -4,6 +4,7 @@
   "id": "filebrowser",
   "name": "File Browser",
   "category": "files",
+  "section": "storage",
   "group": "D",
   "description": "Simple web file manager for one folder you choose: browse, upload, download, share and edit files. Upstream was archived in 2026-09; v2.63.23 is the final release.",
   "maintainer": "File Browser contributors (archived)",
@@ -124,6 +125,10 @@
   "resources": {
     "memoryMB": 40,
     "diskMB": 40
+  },
+  "download": {
+    "compressedMB": 16,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
   },
   "testStatus": {
     "static": "passed",

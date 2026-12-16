@@ -7,6 +7,7 @@
     "rocket-chat"
   ],
   "category": "communication",
+  "section": "development",
   "group": "D",
   "description": "Team chat with channels, direct messages and integrations. Follows the official rocketchat-compose architecture: Rocket.Chat, MongoDB (single-member replica set) and NATS; monitoring left out.",
   "maintainer": "Rocket.Chat Technologies Corp.",

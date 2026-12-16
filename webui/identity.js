@@ -51,7 +51,16 @@
     }
     fill(main, head('Access', 'Identity & Access', 'Loading…'));
     const d = await load(ctx, sub === 'check');
-    render(main, ctx, d, sub && sub !== 'check' ? sub : '', false);
+    // #identity/apps/<service> (from the Services page): the Protect applications step with that application highlighted.
+    const [step, app] = (sub || '').split('/');
+    // The selected published route (Configure security on Applications, Identity & Access on Published Services).
+    ctx.state.identityApp = app ? decodeURIComponent(app) : '';
+    render(main, ctx, d, step && step !== 'check' ? step : '', false);
+    if (app) {
+      const name = decodeURIComponent(app);
+      const row = [...main.querySelectorAll('tr[data-app]')].find((r) => r.dataset.app === name);
+      if (row) { row.classList.add('focus-row'); row.scrollIntoView({ block: 'center' }); const first = row.querySelector('a, button, input'); if (first) first.focus({ preventScroll: true }); }
+    }
   };
 
   function render(main, ctx, d, wanted, keepScroll) {
@@ -117,8 +126,10 @@
       head('Access', 'Identity & Access', 'A one-time guided setup of sign-in (authentik, optionally with Google) for the applications you choose. Afterwards users and access are managed in authentik. Basic setup and Cloudflare Access work without it.',
         h('a', { href: `#routing${arr(d.apps).find((a) => a.protected) ? `/${arr(d.apps).find((a) => a.protected).service}` : ''}`, class: 'btn small', id: 'id-flow-link' }, icon('route'), 'View Authentication Flow'),
         h('button', { type: 'button', class: 'btn small', onclick: (e) => withBusy(e.currentTarget, () => reload(true)) }, icon('refresh'), 'Check again')),
+      adminBar(d, reload),
+      policyCard(d, ctx.state.identityApp),
       h('div', { class: 'wizard' }, nav, panel),
-      gate('advanced', healthSection(d)),
+      gate('intermediate', healthSection(d)),
       gate('expert', technical([JSON.stringify({ config: d.config, overview: d.overview, model: d.model, wizard: wiz }, null, 2)], 'Raw identity state (no secrets)')));
     if (keepScroll) window.scrollTo(0, y);
   }
@@ -631,6 +642,47 @@
   }
 
   // --- Health (advanced) -----------------------------------------------------------------------------------------------------
+  // Administration (Milestone 5): users and groups stay in authentik; DTC links there and checks the connection.
+  // The local address is offered only when authentik answered on it (its health endpoint), never assumed.
+  function adminBar(d, reload) {
+    const l = d.adminLinks;
+    if (!l || !(d.config && d.config.provider === 'authentik')) return null;
+    const ext = (href, text, title) => h('a', { class: 'btn small', href, target: '_blank', rel: 'noopener noreferrer', title: title || null }, text, ' ', icon('external'));
+    const localOk = !!(l.local && d.health && d.health.Live);
+    return h('section', { class: 'card id-admin-bar', id: 'identity-admin-bar', 'aria-labelledby': 'id-admin-bar-h' },
+      h('div', { class: 'card-head' }, h('h2', { id: 'id-admin-bar-h' }, 'authentik administration'), h('span', { class: 'grow' }),
+        h('span', { class: 'small muted' }, 'Users and groups are created and managed in authentik, not here.')),
+      h('div', { class: 'actions' },
+        l.public ? ext(`${l.base}/if/admin/`, 'Open authentik administration', `Public address: ${l.base}`) : null,
+        localOk ? ext(`${l.local.replace(/\/$/, '')}/if/admin/`, 'Open local administration', `This PC: ${l.local} (it answered the health check)`)
+          : l.local ? h('span', { class: 'small muted', title: l.local }, 'Local administration: not verified (authentik did not answer locally)') : null,
+        h('button', { type: 'button', class: 'btn small', id: 'id-check-provider', onclick: (e) => withBusy(e.currentTarget, async () => { await reload(true); const x = document.querySelector('#identity-health'); if (x) x.scrollIntoView({ block: 'start' }); }) }, icon('pulse'), 'Check provider connectivity'),
+        h('a', { class: 'btn small', href: '#identity/apps' }, icon('lock'), 'Review protected applications'),
+        l.flows ? ext(l.flows, 'Sign-in flows') : null, l.policies ? ext(l.policies, 'Policies') : null),
+      d.health ? h('p', { class: 'small' }, h('span', { class: `dot ${d.health.Live ? (d.health.Ready ? 'ok' : 'warn') : 'err'}`, 'aria-hidden': 'true' }), ` Provider: ${d.health.Live ? (d.health.Ready ? 'authentik answers and is ready.' : 'authentik answers but is not ready yet.') : d.health.Message || 'authentik does not answer.'}`) : null);
+  }
+
+  // The authentication policy of one published route: who checks visitors, in which order, and what DTC knows.
+  function policyCard(d, name) {
+    if (!name) return null;
+    const x = arr(d.launcher).find((v) => v.service === name);
+    const s = arr(d.services).find((v) => v.name === name);
+    if (!x && !s) return h('section', { class: 'card', id: 'identity-policy' }, h('h2', null, `Authentication policy: ${name}`), h('p', { class: 'muted' }, 'This route is not a published service of this deployment.'));
+    const dg = x && x.diagnosis;
+    const covered = x && x.access && x.access.checked ? arr(x.access.apps) : null;
+    const pr = L.authPolicyRows(x, s, d);
+    return h('section', { class: 'card id-policy', id: 'identity-policy', 'aria-labelledby': 'id-policy-h', 'data-service': name },
+      h('div', { class: 'card-head' }, h('h2', { id: 'id-policy-h' }, `Authentication policy: ${(x && x.displayName) || (s && (s.displayName || s.name)) || name}`), h('span', { class: 'grow' }),
+        dg ? h('span', { class: `chip ${dg.tone || 'neutral'}` }, dg.label || dg.state) : null),
+      U.kv(pr.map((r) => [r[0], r[1]])),
+      dg && arr(dg.problems).length ? h('ul', { class: 'checks' }, arr(dg.problems).map((p) => checkItem(p.tone === 'err' ? 'err' : p.tone === 'warn' ? 'warn' : 'neutral', p.label || p.state, [p.message, p.fix].filter(Boolean).join(' ')))) : null,
+      covered && covered.length ? h('p', { class: 'small muted' }, `Cloudflare Access applications covering it: ${covered.map((a) => a.name).join(', ')}`) : null,
+      h('div', { class: 'actions' },
+        x && x.authentikUrl ? h('a', { class: 'btn small', href: x.authentikUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Open its authentik application', ' ', icon('external')) : null,
+        h('a', { class: 'btn small', href: `#routing/${encodeURIComponent(name)}` }, icon('route'), 'Routing path'),
+        h('a', { class: 'btn small', href: '#services' }, 'Published Services')));
+  }
+
   function healthSection(d) {
     const comps = arr(d.model && d.model.components);
     return h('section', { class: 'card', id: 'identity-health', 'aria-labelledby': 'id-health-h' }, h('h2', { id: 'id-health-h' }, 'Health'),

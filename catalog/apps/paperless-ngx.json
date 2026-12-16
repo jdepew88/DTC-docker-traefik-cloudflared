@@ -4,6 +4,7 @@
   "id": "paperless-ngx",
   "name": "Paperless-ngx",
   "category": "productivity",
+  "section": "storage",
   "group": "D",
   "description": "Document archive: scans and PDFs are OCRed, tagged and made searchable. Modular stack: web server, PostgreSQL, Valkey broker, and optional Gotenberg and Tika for office documents.",
   "maintainer": "Paperless-ngx community",
@@ -296,6 +297,10 @@
   "resources": {
     "memoryMB": 1240,
     "diskMB": 2360
+  },
+  "download": {
+    "compressedMB": 1784,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
   },
   "testStatus": {
     "static": "passed",

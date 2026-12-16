@@ -1,0 +1,160 @@
+{
+  "schema": 1,
+  "manifestVersion": "2026.11.28",
+  "id": "tvheadend",
+  "name": "TVHeadend",
+  "category": "media",
+  "section": "media",
+  "description": "TV streaming server and DVR for DVB tuners, network tuners (HDHomeRun, SAT>IP) and IPTV.",
+  "maintainer": "TVHeadend project (image: LinuxServer.io)",
+  "license": "GPL-3.0",
+  "source": {
+    "type": "curated",
+    "url": "https://github.com/linuxserver/docker-tvheadend"
+  },
+  "docs": [
+    {
+      "title": "LinuxServer.io documentation",
+      "url": "https://docs.linuxserver.io/images/docker-tvheadend/"
+    },
+    {
+      "title": "TVHeadend documentation",
+      "url": "https://docs.tvheadend.org/"
+    }
+  ],
+  "platforms": {
+    "windows-docker-desktop": "limited",
+    "linux-docker": "untested",
+    "unraid": "untested",
+    "podman": "untested"
+  },
+  "architectures": [
+    "amd64",
+    "arm64"
+  ],
+  "website": "https://tvheadend.org",
+  "installable": true,
+  "identifiedBy": [
+    "lscr.io/linuxserver/tvheadend",
+    "linuxserver/tvheadend",
+    "ghcr.io/linuxserver/tvheadend"
+  ],
+  "services": {
+    "app": {
+      "image": "lscr.io/linuxserver/tvheadend:8837853a-ls288@sha256:989fd717b2b143b8861ab60c31053c1d3542368532af1d429e996fa61e4fc04b",
+      "role": "app",
+      "ports": [
+        {
+          "container": 9981,
+          "protocol": "http",
+          "primary": true
+        },
+        {
+          "container": 9982,
+          "protocol": "tcp",
+          "publish": {
+            "address": "lan",
+            "hostPort": 9982,
+            "when": "openHtsp"
+          }
+        }
+      ],
+      "environment": {
+        "PUID": "{{input:puid}}",
+        "PGID": "{{input:pgid}}",
+        "TZ": "{{timezone}}"
+      },
+      "volumes": [
+        {
+          "name": "config",
+          "target": "/config",
+          "kind": "volume",
+          "description": "Application settings and database."
+        },
+        {
+          "name": "recordings",
+          "target": "/recordings",
+          "kind": "volume",
+          "description": "Recordings.",
+          "input": "recordingsFolder"
+        }
+      ]
+    }
+  },
+  "inputs": [
+    {
+      "id": "puid",
+      "type": "text",
+      "label": "User ID inside the container (PUID)",
+      "default": "1000",
+      "pattern": "^[0-9]{1,6}$",
+      "help": "LinuxServer.io convention. On Docker Desktop, Windows folders ignore Linux ownership, so the default is right unless the files live on a Linux share."
+    },
+    {
+      "id": "pgid",
+      "type": "text",
+      "label": "Group ID inside the container (PGID)",
+      "default": "1000",
+      "pattern": "^[0-9]{1,6}$"
+    },
+    {
+      "id": "recordingsFolder",
+      "type": "folder",
+      "label": "Recordings folder (optional)",
+      "required": false,
+      "help": "Empty = a Docker volume."
+    },
+    {
+      "id": "openHtsp",
+      "type": "boolean",
+      "label": "Open the HTSP port 9982 on the network (Kodi and other clients)",
+      "default": "false"
+    }
+  ],
+  "privileges": [],
+  "dependencies": [],
+  "security": [
+    "A fresh installation has no administrator password until the setup wizard sets one: run it immediately."
+  ],
+  "authentication": {
+    "forwardAuth": "caution",
+    "native": [
+      "local"
+    ],
+    "notes": [
+      "Clients (Kodi, apps) use HTSP and HTTP with TVHeadend accounts; set up users in its web interface."
+    ]
+  },
+  "limitations": [
+    "USB and PCIe DVB tuners (/dev/dvb) cannot be passed to Docker Desktop: use network tuners (HDHomeRun, SAT>IP) by IP address, or IPTV.",
+    "SAT>IP and HDHomeRun auto-discovery (multicast/SSDP) does not reach containers on Docker Desktop: add tuners by address.",
+    "Hardware transcoding (/dev/dri) is not available.",
+    "LinuxServer.io image: PUID/PGID choose the user inside the container; settings in /config stay in a Docker volume (reliable permissions and locking on Docker Desktop). Docker Mods are not enabled."
+  ],
+  "update": {
+    "strategy": "pinned-digest",
+    "notes": "Settings live in the volumes; an update changes only the pinned image."
+  },
+  "web": {
+    "service": "app",
+    "path": "/",
+    "localPort": 9981
+  },
+  "exposure": {
+    "default": "access"
+  },
+  "resources": {
+    "memoryMB": 250,
+    "diskMB": 920
+  },
+  "download": {
+    "compressedMB": 288,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
+  },
+  "testStatus": {
+    "static": "not-run",
+    "live": "not-run",
+    "date": "2026-11-28",
+    "notes": "New recipe: not yet installed on a test deployment."
+  }
+}

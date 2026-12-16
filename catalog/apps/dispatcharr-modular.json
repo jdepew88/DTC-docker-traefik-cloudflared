@@ -9,6 +9,7 @@
     "reason": "Separate web, worker, PostgreSQL and Valkey containers (the official modular compose) instead of the all-in-one image. For larger installations."
   },
   "category": "media",
+  "section": "media",
   "group": "C",
   "description": "Advanced: Dispatcharr with separate web and worker containers, PostgreSQL 17 and a Valkey cache, following the official modular compose.",
   "maintainer": "Dispatcharr contributors",
@@ -229,6 +230,10 @@
   "resources": {
     "memoryMB": 1130,
     "diskMB": 2140
+  },
+  "download": {
+    "compressedMB": 2018,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
   },
   "testStatus": {
     "static": "passed",

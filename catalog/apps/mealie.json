@@ -4,6 +4,7 @@
   "id": "mealie",
   "name": "Mealie",
   "category": "productivity",
+  "section": "household",
   "group": "D",
   "description": "Recipe manager and meal planner: import recipes from websites, plan meals and build shopping lists. Single container with SQLite (enough for a household).",
   "maintainer": "Mealie contributors",
@@ -118,6 +119,10 @@
   "resources": {
     "memoryMB": 350,
     "diskMB": 900
+  },
+  "download": {
+    "compressedMB": 364,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
   },
   "testStatus": {
     "static": "passed",

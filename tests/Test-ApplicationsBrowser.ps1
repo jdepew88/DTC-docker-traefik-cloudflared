@@ -53,9 +53,22 @@ $Shim = @'
       { id: 'port-changed', severity: 'error', title: 'The application no longer listens on port 3000', explanation: 'The route uses port 3000, but the container now exposes 3001.', repair: { kind: 'route-update', owner: 'dtc', automatic: true, description: 'Use port 3001 in the route.', change: { route: 'wiki', port: 3001 } } },
       { id: 'off-proxy-network', severity: 'error', title: 'Traefik cannot reach the application', explanation: 'The application is running, but Traefik cannot reach its configured backend. Its network membership changed after Portainer recreated the container.', repair: { kind: 'network-connect', owner: 'external', automatic: false, description: "Add the shared network in Portainer's Compose file.", snippet: ['networks:', '  dm-proxy:', '    external: true'] } }],
       repair: { canApply: true, external: [{ finding: 'off-proxy-network' }] } };
+  // Milestone 3: runtime data for the joined list (one DTC-managed application with a public route, one LAN service).
+  const health = () => ({ checkedAt: '2026-12-16T01:00:00', installed: true, mode: 'local', core: { state: 'ok', tone: 'ok', label: 'Healthy', summary: '', components: [] }, subsystems: [], counts: { total: 2, running: 1, external: 1, stopped: 0, problem: 0, starting: 0, notChecked: 0, alerts: 0 },
+    preferences: [], applications: [
+      { id: 'dtc:kuma', name: 'Uptime Kuma', kind: 'dtc-managed', project: 'kuma', management: { by: 'DTC', canControl: true, note: '' }, preference: 'on-demand', preferenceDefault: 'on-demand',
+        status: { key: 'running-healthy', label: 'Running', tone: 'ok', reason: 'Running; its health check passes.', evidence: [] }, bucket: 'running', network: { configured: ['dm-proxy'], attached: ['dm-proxy'], active: 'attached', text: "Attached to 'dm-proxy'." }, primary: 'kuma-app-1',
+        lastStartedAt: '', lastStoppedAt: '', exitCode: null, containers: [{ name: 'kuma-app-1', image: 'louislam/uptime-kuma:1', state: 'running', health: 'healthy', networks: ['dm-proxy'], ports: [{ port: '3001', protocol: 'tcp', hostIp: '', hostPort: '' }] }],
+        routes: [{ name: 'kuma', enabled: true, hostnames: ['kuma.home.example'], publish: true, access: true, auth: '', publicUrl: 'https://kuma.home.example/', localUrl: 'http://kuma.home.example/', target: { type: 'docker', host: 'kuma-app-1', port: 3001, protocol: 'http' }, middlewares: [] }],
+        localUrl: 'http://127.0.0.1:8090/', publicUrl: 'https://kuma.home.example/', routeUrl: '' },
+      { id: 'route:nas', name: 'NAS', kind: 'lan', project: '', management: { by: 'the device', canControl: false, note: 'Runs outside Docker.' }, preference: 'external', preferenceDefault: 'external',
+        status: { key: 'external-not-checked', label: 'Not checked', tone: 'neutral', reason: 'Outside Docker; not checked yet.', evidence: [] }, bucket: 'external', network: null, primary: '', lastStartedAt: '', lastStoppedAt: '', exitCode: null, containers: [],
+        routes: [{ name: 'nas', enabled: true, hostnames: ['nas.lan'], publish: false, access: false, auth: '', publicUrl: '', localUrl: 'http://nas.lan/', target: { type: 'lan', host: '192.0.2.10', port: 5000, protocol: 'http' }, middlewares: [] }],
+        localUrl: '', publicUrl: '', routeUrl: 'http://nas.lan/', address: '192.0.2.10:5000' }] });
   window.fetch = async (input, init) => {
     const url = new URL(typeof input === 'string' ? input : input.url, location.href);
     const method = ((init && init.method) || 'GET').toUpperCase();
+    if (url.pathname === '/api/health' && st.health) return json(health());
     const ours = url.pathname.startsWith('/api/applications') || url.pathname.startsWith('/api/integrations') || url.pathname === '/api/provision/import';
     if (!ours) return realFetch(input, init);
     const body = init && init.body ? JSON.parse(init.body) : null;
@@ -105,27 +118,31 @@ try {
   Open-Page $cdp "$base/?r=$id#applications?level=intermediate"
   $ok = Wait "!!document.querySelector('#apps-list') && !!document.querySelector('#apps-unmanaged')" 30
   Test-Condition 'page: Applications is in the navigation; known applications and containers found on the engine are listed' ($ok -and (Js "!!document.querySelector('#rail a[href=""#applications""]')")) ''
-  $entries = Js "Array.from(document.querySelectorAll('.entry-card[data-entry]')).map((a) => a.dataset.entry).join(',')"
-  Test-Condition 'add application: catalog, link, Compose, Unraid template and existing Docker apps converge on one flow' ($entries -eq 'catalog,link,compose,unraid,discover') $entries
+  $addBtn = [bool](Js "!!document.querySelector('.page-head a[data-entry=add][href=""#add""]')")
+  $returnTo = "$base/?r=$id#applications?level=intermediate"
+  Open-Page $cdp "$base/?r=$id#add/install"
+  $null = Wait "document.querySelectorAll('.add-source').length === 3 && document.querySelectorAll('#add-body .entry-card[data-entry]').length >= 4" 30
+  $entries = Js "Array.from(document.querySelectorAll('#add-body .entry-card[data-entry]')).map((a) => a.dataset.entry).join(',') + '|' + Array.from(document.querySelectorAll('.add-source')).map((x) => x.dataset.source).join(',')"
+  Test-Condition 'add application: one Add application button; its flow offers the catalog, a Docker Hub or GitHub link, Compose, an Unraid template, existing containers and services outside Docker' ($addBtn -and $entries -eq 'catalog,link,compose,unraid|discover,install,connect') $entries
+  Open-Page $cdp $returnTo
+  $null = Wait "!!document.querySelector('#apps-list') && !!document.querySelector('#apps-unmanaged')" 30
   $card = Js "document.querySelector('[data-instance=i-a1b2c3]').textContent"
   $found = Js "document.querySelector('[data-unmanaged=wiki]').textContent"
   Test-Condition 'modes and authority: a managed app is labelled DTC Managed with its recipe and trust; a found Portainer stack shows Portainer and a suggested mode; its database is marked private' (
     $card -match 'DTC Managed' -and $card -match 'catalog:uptime-kuma' -and $card -match 'curated' -and $found -match 'Portainer' -and $found -match 'suggested: DTC Integrated' -and $found -match 'wiki-db-1 \(private\)') "$card | $found"
   Shot 'applications-1-list'
 
-  # Integrate the found stack.
+  # Integrate the found stack: one integration workflow (1.5.0). The button hands the container to Add application
+  # (subdomain, sign-in, publication, reuse of an existing route); the review itself is covered by Test-Onboarding and
+  # Test-IntegrationModel. The Applications page lists the result.
+  $null = Js "try { localStorage.removeItem('tpm.add.container'); } catch (e) {} true"
   $null = Click '[data-unmanaged=wiki] [data-action=integrate]'
-  $null = Wait "!!document.querySelector('[data-unmanaged=wiki] form')" 10
-  $null = Js "document.querySelector('[data-unmanaged=wiki] input[type=text]').value = 'wiki.home.example'; true"
-  $null = Click '[data-unmanaged=wiki] [data-action=integrate-plan]'
-  $ok = Wait "!!document.querySelector('[data-action=integrate-apply]')" 10
-  $preview = Js "document.querySelector('[data-unmanaged=wiki] .app-detail').textContent"
-  Test-Condition 'integrate: the preview shows the route file, that the containers stay with Portainer, the sign-in options and states; Integrate is disabled until reviewed' (
-    $ok -and $preview -match 'svc-wiki.yml' -and $preview -match 'stay with Portainer' -and $preview -match 'not-configured' -and (Js "document.querySelector('[data-action=integrate-apply]').disabled")) $preview
-  $plan = @(Calls '/api/integrations/plan')[0]
-  Test-Condition 'integrate: the plan request names the container, its web port and the host name; nothing is published unless chosen' ($plan.body.container -eq 'wiki-web-1' -and $plan.body.port -eq 3000 -and $plan.body.hostname -eq 'wiki.home.example' -and -not $plan.body.publish) ($plan | ConvertTo-Json -Compress)
-  $null = Js "document.querySelector('[data-unmanaged=wiki] .app-detail .actions input[type=checkbox]').click(); true"
-  $null = Click '[data-action=integrate-apply]'
+  $ok = Wait "location.hash.indexOf('#add/discover') === 0" 10
+  $handed = Js "localStorage.getItem('tpm.add.container') || (window.TPMPages && 'consumed')"
+  Test-Condition 'integrate: the Integrate button opens Add application > Discover for this container (one workflow, no second form)' ($ok -and ($handed -eq 'wiki-web-1' -or $handed -eq 'consumed') -and @(Calls '/api/integrations/plan' | Where-Object { $_ }).Count -eq 0) "hash ok=$ok handed=$handed"
+  # The approved integration (state of the mock), back on the Applications page.
+  $null = Js "window.__appmock.integrated = true; true"
+  Open-Page $cdp "$base/?r=$id#applications?level=intermediate"
   $ok = Wait "!!document.querySelector('[data-instance=x-0123456789ab]')" 15
   Test-Condition 'integrate: after approval the app is listed as DTC Integrated with the route it owns' ($ok -and (Js "document.querySelector('[data-instance=x-0123456789ab]').textContent") -match 'DTC Integrated' -and (Js "document.querySelector('[data-instance=x-0123456789ab]').textContent") -match 'route owned by this integration') ''
 
@@ -175,6 +192,24 @@ try {
   $ok = Wait "!!document.querySelector('#apps-list')" 20
   Test-Condition 'expert: the complete registry view (contract version) is inspectable' ($ok -and (Js "document.body.textContent") -match 'contract version 1') ''
 
+  # One list (Milestone 3): runtime and ownership joined in one row per application.
+  $null = Js "window.__appmock.health = true; true"
+  Open-Page $cdp "$base/?r=$id#applications?level=intermediate"
+  $ok = Wait "!!document.querySelector('.app-row[data-app=""dtc:kuma""]') && !!document.querySelector('.app-row[data-app=""route:nas""]')" 30
+  $row = Js "(() => { const r = document.querySelector('.app-row[data-app=""dtc:kuma""]'); const n = document.querySelector('.app-row[data-app=""route:nas""]'); return JSON.stringify({ own: r.dataset.ownership, first: r.querySelector('.chip').textContent, chips: [...r.querySelectorAll('.app-row-state .chip')].map((c) => c.textContent), opens: [...r.querySelectorAll('.app-primary details.menu a')].map((a) => a.getAttribute('href')), secure: [...r.querySelectorAll('.app-primary a')].filter((a) => /security/i.test(a.textContent)).map((a) => a.getAttribute('href')), host: r.querySelector('.app-row-hosts').textContent, nasOwn: n.dataset.ownership, nasOpen: [...n.querySelectorAll('.app-primary a')].map((a) => a.textContent + '=' + a.getAttribute('href')), nasStart: !!n.querySelector('button.primary'), other: !!document.querySelector('[data-instance=i-a1b2c3]') }); })()" | ConvertFrom-Json
+  Test-Condition 'one list: a row joins runtime state and ownership (status first, then DTC Managed); the registry card is not shown twice' ($ok -and $row.own -eq 'managed' -and $row.first -match 'Running' -and ($row.chips -join '|') -match 'DTC Managed' -and -not $row.other) ($row | ConvertTo-Json -Compress)
+  Test-Condition 'one list: Open offers the public address and the published host port; Configure security opens Identity & Access for the route' ((@($row.opens) -join ',') -eq 'https://kuma.home.example/,http://127.0.0.1:8090/' -and (@($row.secure) -join ',') -eq '#identity/apps/kuma' -and $row.host -eq 'kuma.home.example') ($row | ConvertTo-Json -Compress)
+  Test-Condition 'one list: a LAN service is Outside Docker, opens its local route only, and has no lifecycle controls' ($row.nasOwn -eq 'external' -and (@($row.nasOpen) -join ',') -match '^Open=http://nas.lan/' -and -not $row.nasStart) ($row | ConvertTo-Json -Compress)
+  $null = Click '.app-row[data-app="dtc:kuma"] .icon-btn'
+  $null = Wait "!!document.querySelector('.app-row[data-app=""dtc:kuma""] .app-detail:not([hidden])')" 10
+  $det = Js "document.querySelector('.app-row[data-app=""dtc:kuma""] .app-detail').innerText"
+  Test-Condition 'one list: details show source, project, image, a container port that is not published on the host, the route backend and sign-in, and the actions its ownership permits' ($det -match 'recipe catalog:uptime-kuma' -and $det -match 'Compose project\s+kuma' -and $det -match 'louislam/uptime-kuma:1' -and $det -match '3001/tcp \(Docker networks only' -and $det -match 'kuma-app-1:3001 \(Docker network\)' -and $det -match 'Cloudflare Access' -and $det -match 'Check drift' -and $det -match 'Update, back up or remove') $det.Substring(0, [Math]::Min(500, $det.Length))
+  Shot 'applications-3-one-list'
+  $null = Js "(() => { const s = document.querySelector('#apps-search'); s.value = 'nas.lan'; s.dispatchEvent(new Event('input')); })(); true"
+  $ok = Wait "document.querySelectorAll('.app-row').length === 1 && !!document.querySelector('.app-row[data-app=""route:nas""]')" 10
+  Test-Condition 'one list: search by hostname narrows the list' $ok ''
+  $null = Js "window.__appmock.health = false; true"
+
   # New app: pasted Compose and Unraid templates.
   Open-Page $cdp "$base/?r=$id#provision?source=compose&level=intermediate"
   $ok = Wait "!!document.querySelector('#prov-text-0') && !!document.querySelector('#prov-source-url')" 30
@@ -194,7 +229,8 @@ try {
   Set-Viewport $cdp 390 844 -Mobile
   Start-Sleep -Milliseconds 400
   $overflow = Js "document.documentElement.scrollWidth - document.documentElement.clientWidth"
-  Test-Condition 'mobile: the Applications page fits a 390 px wide screen' ([int]$overflow -le 1) "overflow=$overflow"
+  $wide = Js "[...document.querySelectorAll('#main *')].filter((x) => x.getBoundingClientRect().right > innerWidth + 1 && !x.closest('.table-wrap')).slice(0, 4).map((x) => x.tagName + '.' + String(x.className).split(' ').join('.') + ':' + Math.round(x.getBoundingClientRect().right)).join(' ')"
+  Test-Condition 'mobile: the Applications page fits a 390 px wide screen' ([int]$overflow -le 1) "overflow=$overflow $wide"
   Shot 'applications-3-mobile'
   $errs = Js "JSON.stringify(window.__errs || [])"
   Test-Condition 'no script errors' ($errs -eq '[]') $errs

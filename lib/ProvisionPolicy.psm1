@@ -52,6 +52,8 @@ function Get-ManifestSecurityFindings($Manifest) {
       if ([bool](Get-PpProp $s 'dockerSocketReadOnly' $false)) { & $add "socket:$n" 'high' 'privileges' "'$n' mounts the Docker socket read-only: it can see every container and its settings (including other apps' environment variables)." }
       else { & $add "socket:$n" 'high' 'privileges' "'$n' mounts the Docker socket read-write: it can start, stop and create any container (equivalent to administrator access to Docker)." }
     }
+    if (@(Get-PpProp $s 'capAdd' @()).Count) { & $add "caps:$n" 'high' 'privileges' "'$n' adds the Linux capability $((@(Get-PpProp $s 'capAdd' @())) -join ', '): it can change network interfaces, routes and firewall rules inside its own network namespace (needed for a VPN tunnel)." }
+    if ([string](Get-PpProp $s 'networkMode' '') -match '^service:(.+)$') { & $add "netshare:$n" 'info' 'network' "'$n' has no network of its own: all its traffic goes through '$($Matches[1])'." }
     if ([string](Get-PpProp $s 'networkMode' '') -eq 'host') { & $add "hostnet:$n" 'high' 'network' "'$n' uses the host network: it is not isolated and can open any port on the Docker VM." }
     foreach ($d in @(Get-PpProp $s 'devices' @())) { & $add "device:${n}:$d" 'high' 'privileges' "'$n' needs the host device $d." }
     if (Get-PpProp $s 'gpus' $false) { & $add "gpu:$n" 'review' 'hardware' "'$n' uses a GPU." }

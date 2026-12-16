@@ -196,6 +196,14 @@ else {
     $p2 = Invoke-WebUiChange $ui @{ op = 'add'; name = 'web-net'; service = @{ name = 'web-net'; hostnames = @('net.example.test'); middlewares = @('default-headers@file'); target = @{ type = 'docker'; host = $app1; port = 80; protocol = 'http' }; cloudflare = @{ publish = $false; access = $false } }; cloudflare = @{ automate = $false } }
     Test-Condition 'publish: over the shared network by container name' ($p2.Apply -and $p2.Apply.Data.ok) "$($p2.Plan.Status) $(if ($p2.Apply) { $p2.Apply.Body })"
     Start-Sleep -Seconds 2
+    # A route without any middleware: Traefik reports its router without a "middlewares" property; the services list
+    # must still answer (found in the final preview: it answered HTTP 500).
+    $p2b = Invoke-WebUiChange $ui @{ op = 'add'; name = 'bare'; service = @{ name = 'bare'; hostnames = @('bare.example.test'); middlewares = @(); target = @{ type = 'docker'; host = $app1; port = 80; protocol = 'http' }; cloudflare = @{ publish = $false; access = $false } }; cloudflare = @{ automate = $false } }
+    Start-Sleep -Seconds 2
+    $sv = Invoke-WebUi $ui GET '/api/services'
+    $bare = @($sv.Data.services | Where-Object { $_.service.name -eq 'bare' })[0]
+    Test-Condition 'services: a route without middlewares is listed with its router details (no middleware), not a server error' ($p2b.Apply -and $sv.Status -eq 200 -and $bare -and $bare.routerDetail -and @($bare.routerDetail.middlewares).Count -eq 0 -and $bare.routerDetail.name -eq 'svc-bare@file') "HTTP $($sv.Status) $($sv.Body.Substring(0, [Math]::Min(300, $sv.Body.Length)))"
+    $null = Invoke-WebUiChange $ui @{ op = 'remove'; name = 'bare'; cloudflare = @{ automate = $false } }
     $h2 = Invoke-WebUi $ui POST '/api/services/health' @{ name = 'web-net' }
     Test-Condition 'health: backend running on the shared network and HTTP 200 through Traefik' ((Get-Check $h2.Data 'backend').state -eq 'ok' -and (Get-Check $h2.Data 'http').state -eq 'ok' -and (Get-Check $h2.Data 'http').message -match '200') ($h2.Body)
 
@@ -314,6 +322,10 @@ else {
       $ht = [string](Invoke-PageScript $cdp "document.querySelector('#health-host') ? document.querySelector('#health-host').innerText : ''")
       Test-Condition 'wizard: after publishing, the request-path health is shown (app answers; Cloudflare checks not performed)' ($ok -and $ht -match 'Application HTTP response' -and $ht -match 'answered HTTP 200' -and $ht -match 'not checked') $ht
       if ($ScreenshotDir) { Save-PageScreenshot $cdp (Join-Path $ScreenshotDir 'service-health-1366.png') }
+      # Milestone 4: route configuration and reachability are separate; reachability comes only from the check.
+      $null = Wait-PageCondition $cdp "!!document.querySelector('.svc-reach[data-reach=""my-site""] li[data-check=http][data-state=verified]')" 15
+      $rc = Invoke-PageScript $cdp "JSON.stringify({ chip: document.querySelector('.svc-row[data-service=""my-site""] td.svc-route .chip').textContent, reach: [...document.querySelectorAll('.svc-reach[data-reach=""my-site""] li')].map((l) => l.dataset.check + ':' + l.dataset.state), others: [...document.querySelectorAll('.svc-reach:not([data-reach=""my-site""]) li')].map((l) => l.dataset.state) })" | ConvertFrom-Json
+      Test-Condition 'published services: the route says "Route loaded"; backend and local reach come from the check; public is "Not published"; unchecked services stay "Not checked"' ($rc.chip -eq 'Route loaded' -and (@($rc.reach) -join ',') -eq 'backend:verified,http:verified,public:unused' -and -not (@($rc.others) | Where-Object { $_ -eq 'verified' })) ($rc | ConvertTo-Json -Compress)
       $ok = & $go 'explorer' "document.querySelector('#xp-follow') && document.querySelector('[data-xp-ready]')"
       $null = Invoke-PageScript $cdp "(() => { const s = document.querySelector('#xp-follow'); s.value = 'my-site'; s.dispatchEvent(new Event('change')); })(); true"
       $null = Invoke-PageScript $cdp "[...document.querySelectorAll('.xp-toolbar button')].find((b) => b.textContent.includes('Check health')).click(); true"

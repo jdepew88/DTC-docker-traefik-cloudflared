@@ -4,6 +4,7 @@
   "id": "gitea",
   "name": "Gitea",
   "category": "development",
+  "section": "development",
   "group": "D",
   "description": "Self-hosted Git service: repositories, pull requests, issues, packages and CI (Actions). Gitea with its own PostgreSQL; Git over SSH optional.",
   "maintainer": "The Gitea Authors",
@@ -207,6 +208,10 @@
   "resources": {
     "memoryMB": 400,
     "diskMB": 700
+  },
+  "download": {
+    "compressedMB": 184,
+    "source": "registry manifests (linux/amd64), read 2026-11-28"
   },
   "testStatus": {
     "static": "passed",
