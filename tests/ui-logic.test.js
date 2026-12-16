@@ -867,6 +867,8 @@ test('identity: an unprotected local route says so; unknown facts stay "not chec
   const down = Object.fromEntries(L.authPolicyRows({ authMode: 'authentik', publish: true, access: { checked: false, error: 'no token' } }, null, { health: { Live: false, Message: 'refused' } }));
   assert.strictEqual(down['Provider connectivity'], 'Unreachable: refused');
   assert.strictEqual(down['Cloudflare Access'], 'Not checked: no token');
+  const left = Object.fromEntries(L.authPolicyRows({ publish: false, access: { checked: true, apps: [{ name: 'old (stack)' }] } }, null, {}));
+  assert.strictEqual(left['Cloudflare Access'], 'Access application exists (old (stack))');
 });
 
 // --- Health accuracy (Milestone 6) ------------------------------------------------------------------------------------

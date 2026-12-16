@@ -658,7 +658,7 @@
           : l.local ? h('span', { class: 'small muted', title: l.local }, 'Local administration: not verified (authentik did not answer locally)') : null,
         h('button', { type: 'button', class: 'btn small', id: 'id-check-provider', onclick: (e) => withBusy(e.currentTarget, async () => { await reload(true); const x = document.querySelector('#identity-health'); if (x) x.scrollIntoView({ block: 'start' }); }) }, icon('pulse'), 'Check provider connectivity'),
         h('a', { class: 'btn small', href: '#identity/apps' }, icon('lock'), 'Review protected applications'),
-        ext(l.flows, 'Sign-in flows'), ext(l.policies, 'Policies')),
+        l.flows ? ext(l.flows, 'Sign-in flows') : null, l.policies ? ext(l.policies, 'Policies') : null),
       d.health ? h('p', { class: 'small' }, h('span', { class: `dot ${d.health.Live ? (d.health.Ready ? 'ok' : 'warn') : 'err'}`, 'aria-hidden': 'true' }), ` Provider: ${d.health.Live ? (d.health.Ready ? 'authentik answers and is ready.' : 'authentik answers but is not ready yet.') : d.health.Message || 'authentik does not answer.'}`) : null);
   }
 
