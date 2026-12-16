@@ -108,7 +108,7 @@
       attention(items, ctx, o),
       h('div', { class: 'quick-actions', role: 'group', 'aria-label': 'Quick actions' },
         h('a', { class: 'btn', href: '#add' }, icon('plus'), 'Add application'),
-        h('a', { class: 'btn', href: '#discover' }, icon('globe'), 'Publish service'),
+        h('a', { class: 'btn', href: '#add/discover' }, icon('globe'), 'Publish service'),
         h('a', { class: 'btn', href: dash.localUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('gauge'), 'Open Traefik dashboard'),
         manager ? h('a', { class: 'btn', href: manager.url, target: '_blank', rel: 'noopener noreferrer' }, icon('box'), `Open ${manager.kind === 'portainer' ? 'Portainer' : manager.kind === 'arcane' ? 'Arcane' : manager.kind}`) : null));
   }

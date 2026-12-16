@@ -16,9 +16,11 @@
   const resultChip = (r) => ({ http: chip('verified', 'HTTP answers'), https: chip('verified', 'HTTPS answers'), closed: plainChip('closed', 'err'), timeout: plainChip('no answer', 'warn'), 'not-http': plainChip('not HTTP', 'warn'), error: plainChip('not tested', 'neutral') })[r] || null;
 
   // --- Entry points on the Services page --------------------------------------------------------------------------------
-  P.serviceEntryPoints = (ctx) => h('div', { class: 'entry-cards', role: 'list', 'aria-label': 'Add an application' },
-    [['discover', 'box', 'Discover running containers', 'Pick an app that already runs in Docker on this PC.'],
-      ['catalog', 'download', 'Install a new application', 'Choose from the App Catalog.'],
+  // One Add published service choice (Milestone 4): an existing container and a new installation go through the Add
+  // application review (route, sign-in and publication in one place); a manual backend uses the service form.
+  P.serviceEntryPoints = (ctx) => h('div', { class: 'entry-cards', role: 'list', 'aria-label': 'Add a published service' },
+    [['add/discover', 'box', 'Discover running containers', 'Pick an app that already runs in Docker on this PC.'],
+      ['add/install', 'download', 'Install a new application', 'From the catalog, a Docker Hub or GitHub link, Compose or an Unraid template.'],
       ['services/add', 'edit', 'Enter an HTTP backend manually', 'An app on this PC, a NAS or another device, or any address.']].map(([href, ic, title, text]) =>
       h('a', { class: 'entry-card', role: 'listitem', href: `#${href}` }, h('span', { class: 'xp-icon' }, icon(ic)), h('span', null, h('strong', null, title), h('span', { class: 'small muted' }, text)))));
 
@@ -238,9 +240,10 @@
     fill(host, h('p', { class: 'muted' }, 'Checking the request path…'));
     try {
       const r = await api('POST', '/api/services/health', { name, public: !!opts.public });
+      if (opts.onResult) opts.onResult(r);
       if (!host.isConnected) return r;
       fill(host, h('div', { class: 'card-head' }, h('h2', null, `Health: ${name}`), h('span', { class: 'grow' }),
-        r.exposure !== 'local' && !opts.public ? h('button', { type: 'button', class: 'btn small', onclick: () => P.serviceHealth(host, name, { public: true }) }, icon('globe'), 'Also check the public URL') : null,
+        r.exposure !== 'local' && !opts.public ? h('button', { type: 'button', class: 'btn small', onclick: () => P.serviceHealth(host, name, { public: true, onResult: opts.onResult }) }, icon('globe'), 'Also check the public URL') : null,
         h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close health results', onclick: () => clear(host) }, icon('x'))), P.healthList(r));
       return r;
     } catch (e) { fill(host, h('div', { class: 'callout err' }, h('p', null, e.message))); return null; }

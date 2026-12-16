@@ -1048,6 +1048,23 @@
     return hay.includes(t);
   }
 
+  // --- Published Services (Milestone 4) -----------------------------------------------------------------------------
+  // Pure: reachability of one published service from its last request-path check (POST /api/services/health):
+  // backend (Traefik to the backend), on this PC (through Traefik's local entry point) and public (the public URL).
+  // Before a check, or for a check that was not performed, the answer is "Not checked" - never reachable.
+  const REACH_CHECKS = [['backend', 'Backend'], ['http', 'On this PC'], ['public', 'Public']];
+  function serviceReachability(v, r) {
+    const local = !v || v.exposure === 'local';
+    return REACH_CHECKS.map(([id, label]) => {
+      if (id === 'public' && local) return { id, label, state: 'unused', text: 'Not published' };
+      const c = r && Array.isArray(r.checks) ? r.checks.find((x) => x && x.id === id) : null;
+      if (!c || !c.performed || c.state === 'skipped') return { id, label, state: 'unchecked', text: 'Not checked', detail: c ? c.message : '' };
+      const state = { ok: 'verified', failed: 'failed', warning: 'warning', auth: 'auth', stopped: 'stopped' }[c.state] || 'unchecked';
+      const text = { verified: 'Verified', failed: c.resultLabel || 'Failed', warning: c.resultLabel || 'Warning', auth: 'Login page answers', stopped: 'Application stopped', unchecked: 'Not checked' }[state];
+      return { id, label, state, text, detail: c.message };
+    });
+  }
+
   // Pure: the availability line of one request-path check (POST /api/services/health).
   function pathAvailabilityText(r) {
     const a = r && r.availability;
@@ -1076,6 +1093,7 @@
     APP_FILTERS, APP_KIND_LABELS, PREFERENCE_LABELS, filterApps, appFilterCounts, appControls, coreHeadline, pathAvailabilityText,
     foundationCards, overviewFigures, attentionItems, PATH_LANES, middlewareChain, pathTopology, isAuthMiddleware,
     OWNERSHIP, appOwnership, appSourceText, routeAuthText, portText, appOpenTargets, appSecurityTargets, appMatches,
+    serviceReachability,
     suggestSubdomain, resolveHostnameInput, diagnosticTone,
     NAV_GROUPS, NAV_HUBS, navHubFor, navTabFor, navTabs,
   };
