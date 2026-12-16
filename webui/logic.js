@@ -20,12 +20,11 @@
   const NAV_HUBS = {
     applications: {
       label: 'Applications',
+      // Milestone 3: one list (installed applications are part of it) and one Add application flow (its six sources:
+      // catalog, Docker Hub or GitHub link, Compose, Unraid template, existing containers, services outside Docker).
       tabs: [
-        { page: 'applications', label: 'All applications' },
-        { page: 'apps', label: 'Installed' },
-        { page: 'add', label: 'Add application', members: ['discover', 'publish'] },
-        { page: 'catalog', label: 'Catalog', members: ['install', 'repositories', 'bundles'] },
-        { page: 'provision', label: 'Import from a link or file' },
+        { page: 'applications', label: 'All applications', members: ['apps'] },
+        { page: 'add', label: 'Add application', members: ['discover', 'publish', 'catalog', 'install', 'repositories', 'bundles', 'provision'] },
       ],
     },
   };
@@ -988,6 +987,67 @@
     return { lanes, lookup, auth, chain: lvl >= 2 ? chain : [], chainText: chain.join(' → '), destination, notConfigured, levelHidden };
   }
 
+  // --- Applications (Milestone 3): one row per application, joining GET /api/health (runtime) and GET /api/applications
+  // (ownership registry). Ownership decides what DTC may change; these helpers only describe and link.
+  const OWNERSHIP = {
+    managed: { label: 'DTC Managed', tone: 'ok', text: 'Installed by DTC: DTC may start, stop, update, back up and remove it.' },
+    integrated: { label: 'DTC Integrated', tone: 'info', text: 'Another tool owns the containers; DTC owns only the route, sign-in and publication it created.' },
+    observed: { label: 'DTC Observed', tone: 'neutral', text: 'Listed and monitored only: DTC changes nothing about it.' },
+    route: { label: 'Route only', tone: 'neutral', text: 'DTC routes to a container it did not install; start and stop it where it was created.' },
+    external: { label: 'Outside Docker', tone: 'neutral', text: 'Runs on this PC, a NAS or another device; DTC only routes to it and checks that it answers.' },
+  };
+  // Pure: the ownership class of an application (registry mode when known, else from the runtime kind).
+  function appOwnership(a, reg) {
+    const key = reg && OWNERSHIP[reg.mode] ? reg.mode : a && a.kind === 'dtc-managed' ? 'managed' : a && a.kind === 'docker-external' ? 'route' : 'external';
+    return { key, ...OWNERSHIP[key] };
+  }
+  // Pure: where an application came from.
+  function appSourceText(a, reg) {
+    const o = appOwnership(a, reg).key;
+    if (o === 'managed') return `DTC installation${reg && reg.recipe ? ` (recipe ${reg.recipe})` : ''}`;
+    if (o === 'integrated' || o === 'observed') return `Found running on this Docker engine${reg && reg.authority && reg.authority.label ? `, created with ${reg.authority.label}` : ''}`;
+    if (o === 'route') return 'A route added to an existing container';
+    return a && a.kind === 'connected' ? 'Connected service (outside Docker)' : 'A route to a service outside Docker';
+  }
+  // Pure: how visitors sign in on one route. Cloudflare Access and authentik are identity checks; nothing else is.
+  function routeAuthText(r) {
+    if (!r) return '';
+    const parts = [];
+    if (r.publish && r.access) parts.push('Cloudflare Access');
+    if (r.auth === 'authentik') parts.push('authentik');
+    if (parts.length) return parts.join(' + ');
+    return r.publish ? 'No sign-in in front (the application\'s own login, if any)' : 'This network only (no sign-in in front)';
+  }
+  // Pure: one container port as Docker reports it. Never assumes a host port: only a hostPort means it is published.
+  function portText(p) {
+    if (!p) return '';
+    const base = `${p.port}/${p.protocol || 'tcp'}`;
+    if (!p.hostPort) return `${base} (Docker networks only, not published on the host)`;
+    const ip = !p.hostIp || p.hostIp === '0.0.0.0' || p.hostIp === '::' ? 'all addresses' : p.hostIp;
+    return `${base} → host port ${p.hostPort} on ${ip}`;
+  }
+  // Pure: the addresses Open Application may offer. Only configured addresses, each labelled with what it is; none is
+  // claimed to work until a check verifies it.
+  function appOpenTargets(a) {
+    const out = []; const seen = new Set();
+    const add = (label, url, note) => { if (url && !seen.has(url)) { seen.add(url); out.push({ label, url, note }); } };
+    for (const r of (a && a.routes) || []) if (r && r.enabled && r.publish && r.publicUrl) add(`Public: ${r.hostnames[0]}`, r.publicUrl, r.access ? 'Cloudflare Access asks for a login first.' : '');
+    if (a && a.localUrl) add('On this PC (published host port)', a.localUrl, 'The port DTC published for it.');
+    for (const r of (a && a.routes) || []) if (r && r.enabled && !r.publish && r.localUrl) add(`Local route: ${r.hostnames[0]}`, r.localUrl, 'Works where this name resolves to this PC.');
+    return out;
+  }
+  // Pure: the published routes Configure Security can open on Identity & Access (#identity/apps/<route>).
+  function appSecurityTargets(a) {
+    return ((a && a.routes) || []).filter((r) => r && r.enabled).map((r) => ({ name: r.name, label: (r.hostnames || [])[0] || r.name, auth: routeAuthText(r), href: `#identity/apps/${encodeURIComponent(r.name)}` }));
+  }
+  // Pure: text search over name, hostnames, images, containers and project.
+  function appMatches(a, reg, q) {
+    const t = String(q || '').trim().toLowerCase();
+    if (!t) return true;
+    const hay = [a && a.name, a && a.project, reg && reg.recipe, ...((a && a.routes) || []).flatMap((r) => r.hostnames || []), ...((a && a.containers) || []).flatMap((c) => [c.name, c.image])].filter(Boolean).join(' ').toLowerCase();
+    return hay.includes(t);
+  }
+
   // Pure: the availability line of one request-path check (POST /api/services/health).
   function pathAvailabilityText(r) {
     const a = r && r.availability;
@@ -1015,6 +1075,7 @@
     formatBytes, splitEmails, isEmail,
     APP_FILTERS, APP_KIND_LABELS, PREFERENCE_LABELS, filterApps, appFilterCounts, appControls, coreHeadline, pathAvailabilityText,
     foundationCards, overviewFigures, attentionItems, PATH_LANES, middlewareChain, pathTopology, isAuthMiddleware,
+    OWNERSHIP, appOwnership, appSourceText, routeAuthText, portText, appOpenTargets, appSecurityTargets, appMatches,
     suggestSubdomain, resolveHostnameInput, diagnosticTone,
     NAV_GROUPS, NAV_HUBS, navHubFor, navTabFor, navTabs,
   };

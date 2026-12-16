@@ -645,13 +645,15 @@ test('navigation: hubs and tabs (Explorer is part of the one Overview page; New 
   for (const p of ['apps', 'add', 'catalog', 'provision', 'install', 'publish', 'discover', 'repositories', 'bundles']) assert.strictEqual(L.navHubFor(p), 'applications', p);
   assert.strictEqual(L.navHubFor('routing'), 'services');
   assert.strictEqual(L.navHubFor('setup'), 'settings');
-  assert.strictEqual(L.navTabFor('install'), 'catalog');
+  assert.strictEqual(L.navTabFor('install'), 'add');
+  assert.strictEqual(L.navTabFor('apps'), 'applications');
+  assert.strictEqual(L.navTabFor('provision'), 'add');
   assert.strictEqual(L.navTabFor('publish'), 'add');
   assert.strictEqual(L.navTabFor('services'), '');
   assert.deepStrictEqual(L.navTabs('explorer'), []);
   assert.deepStrictEqual(L.navTabs('overview'), []);
-  assert.deepStrictEqual(L.navTabs('apps').map((x) => x.page), ['applications', 'apps', 'add', 'catalog', 'provision']);
-  assert.strictEqual(L.navTabs('repositories').find((x) => x.current).page, 'catalog');
+  assert.deepStrictEqual(L.navTabs('apps').map((x) => x.page), ['applications', 'add']);
+  assert.strictEqual(L.navTabs('repositories').find((x) => x.current).page, 'add');
   assert.deepStrictEqual(L.navTabs('identity'), []);
   assert.deepStrictEqual(L.navTabs('unknown-page'), []);
 });
@@ -791,6 +793,42 @@ test('path: local only draws no Cloudflare lane at all', () => {
   const t = L.pathTopology(model('local'), null, 'expert');
   assert.deepStrictEqual(t.lanes.map(([z]) => z), ['internet', 'host']);
   assert.ok(['edge', 'tunnel', 'cloudflared', 'dns'].every((x) => t.notConfigured.includes(x)));
+});
+
+// --- Applications (Milestone 3) -------------------------------------------------------------------------------------
+test('applications: ownership from the registry first, else from the runtime kind', () => {
+  assert.strictEqual(L.appOwnership({ kind: 'docker-external' }, { mode: 'integrated' }).label, 'DTC Integrated');
+  assert.strictEqual(L.appOwnership({ kind: 'dtc-managed' }, null).label, 'DTC Managed');
+  assert.strictEqual(L.appOwnership({ kind: 'docker-external' }, null).key, 'route');
+  assert.strictEqual(L.appOwnership({ kind: 'windows-host' }, null).key, 'external');
+  assert.match(L.appSourceText({ kind: 'dtc-managed' }, { mode: 'managed', recipe: 'uptime-kuma' }), /recipe uptime-kuma/);
+});
+test('applications: a container port is never assumed to be a host port', () => {
+  assert.strictEqual(L.portText({ port: '80', protocol: 'tcp', hostIp: '', hostPort: '' }), '80/tcp (Docker networks only, not published on the host)');
+  assert.strictEqual(L.portText({ port: '3001', protocol: 'tcp', hostIp: '127.0.0.1', hostPort: '8090' }), '3001/tcp → host port 8090 on 127.0.0.1');
+  assert.strictEqual(L.portText({ port: '53', protocol: 'udp', hostIp: '0.0.0.0', hostPort: '53' }), '53/udp → host port 53 on all addresses');
+});
+test('applications: sign-in text separates identity checks from no protection', () => {
+  assert.strictEqual(L.routeAuthText({ publish: true, access: true, auth: 'authentik' }), 'Cloudflare Access + authentik');
+  assert.strictEqual(L.routeAuthText({ publish: false, access: true, auth: '' }), 'This network only (no sign-in in front)');
+  assert.match(L.routeAuthText({ publish: true, access: false, auth: '' }), /No sign-in in front/);
+});
+test('applications: Open offers only configured addresses, public first, no invented local URL', () => {
+  const a = { localUrl: '', routes: [{ name: 'web', enabled: true, publish: true, access: true, hostnames: ['web.example.com'], publicUrl: 'https://web.example.com/', localUrl: 'http://web.example.com/' }, { name: 'off', enabled: false, publish: true, hostnames: ['x.example.com'], publicUrl: 'https://x.example.com/' }] };
+  assert.deepStrictEqual(L.appOpenTargets(a).map((t) => t.url), ['https://web.example.com/']);
+  assert.deepStrictEqual(L.appOpenTargets({ localUrl: 'http://127.0.0.1:8090/', routes: [] }).map((t) => t.label), ['On this PC (published host port)']);
+  assert.deepStrictEqual(L.appOpenTargets({ routes: [] }), []);
+  assert.strictEqual(L.appOpenTargets({ routes: [{ name: 'lan', enabled: true, publish: false, hostnames: ['nas.lan'], localUrl: 'http://nas.lan/' }] })[0].label, 'Local route: nas.lan');
+});
+test('applications: Configure Security targets each enabled route on Identity & Access', () => {
+  const t = L.appSecurityTargets({ routes: [{ name: 'my app', enabled: true, hostnames: ['a.example.com'], publish: true }, { name: 'b', enabled: false, hostnames: [] }] });
+  assert.deepStrictEqual(t.map((x) => x.href), ['#identity/apps/my%20app']);
+  assert.deepStrictEqual(L.appSecurityTargets({ routes: [] }), []);
+});
+test('applications: search covers names, hostnames, images and projects', () => {
+  const a = { name: 'Jellyfin', project: 'media', routes: [{ hostnames: ['tv.example.com'] }], containers: [{ name: 'jf', image: 'jellyfin/jellyfin:10' }] };
+  for (const q of ['jelly', 'TV.example', 'jellyfin/', 'media', '']) assert.ok(L.appMatches(a, null, q), q);
+  assert.ok(!L.appMatches(a, null, 'plex'));
 });
 
 console.log(`\n${passed} passed, ${failures.length} failed`);
