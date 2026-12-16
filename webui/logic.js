@@ -1084,7 +1084,10 @@
       ['Traefik middlewares, in order', chain.length ? chain.join(' → ') : 'none'],
       ['Provider connectivity', !ak ? 'Not used by this route' : !health ? 'Not checked' : health.Live ? (health.Ready ? 'authentik answers and is ready' : 'authentik answers, not ready') : `Unreachable: ${health.Message || 'no answer'}`],
       ['Configuration', x && x.diagnosis ? (x.diagnosis.label || x.diagnosis.state) : 'Not checked'],
-      ['Cloudflare Access', !publish ? 'Not used (not published through Cloudflare)' : accApps === null ? `Not checked${acc && acc.error ? `: ${acc.error}` : ''}` : accApps.length ? `In front (${accApps.length} Access application${accApps.length > 1 ? 's' : ''})` : 'No Access application covers it'],
+      // An Access application covering the hostname is reported whatever the route's publication says (a leftover
+      // Access application still asks visitors to log in).
+      ['Cloudflare Access', accApps && accApps.length ? `${publish ? 'In front' : 'Access application exists'} (${accApps.map((a) => a.name).join(', ')})`
+        : !publish ? 'Not used (not published through Cloudflare)' : accApps === null ? `Not checked${acc && acc.error ? `: ${acc.error}` : ''}` : 'No Access application covers it'],
       ['Bot protection (Cloudflare Turnstile)', 'Not managed by DTC. Turnstile is bot protection, not sign-in; set it in Cloudflare if you use it.'],
       ['The application\'s own login', 'Not changed by DTC (never disabled); its status is not visible to DTC'],
     ];
