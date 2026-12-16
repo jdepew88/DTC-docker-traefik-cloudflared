@@ -176,7 +176,8 @@
       h('div', { class: 'card-head' }, h('h2', { id: 'health-apps-title' }, 'Applications'), h('span', { class: 'grow' }),
         h('button', { type: 'button', class: 'btn small', onclick: (e) => withBusy(e.currentTarget, async () => { try { view.resources = await api('GET', '/api/health/resources'); } catch (x) { toast(x.message, true); } reload(false); }) }, icon('gauge'), view.resources ? 'Refresh memory use' : 'Show memory use'),
         h('button', { type: 'button', class: 'btn small', onclick: (e) => withBusy(e.currentTarget, () => reload(true)) }, icon('refresh'), 'Refresh')),
-      h('p', { class: 'small muted' }, `Every application DTC installed, integrates, observes or routes to. Stopped is normal for on-demand applications and is shown in grey. ${counts.alerts ? `${counts.alerts} application(s) marked Always running are not running.` : ''}`.trim()),
+      U.guide('intermediate', h('p', { class: 'small muted' }, 'Every application DTC installed, integrates, observes or routes to. Stopped is normal for on-demand applications and is shown in grey.')),
+      counts.alerts ? h('p', { class: 'small warn' }, `${counts.alerts} application(s) marked Always running are not running.`) : null,
       h('div', { class: 'apps-toolbar' }, search, filterBar(d, () => reload(false))),
       list.length ? h('ul', { class: 'app-list' }, list.map((a) => appRow(a, reload, opts)))
         : h('p', { class: 'muted' }, arr(d.applications).length ? 'No application matches this filter or search.' : 'No application is installed yet.'),

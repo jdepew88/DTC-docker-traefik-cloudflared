@@ -32,7 +32,7 @@
       h('div', { class: 'ov-status-main' }, h('span', { class: `dot ${hl.tone}`, 'aria-hidden': 'true' }),
         h('h2', { id: 'ov-status-title' }, 'Deployment: ', h('span', { class: 'ov-status-label' }, core ? hl.label : 'Reading…'))),
       core ? h('p', { class: 'small' }, core.summary) : null,
-      health ? h('p', { class: 'small muted' }, `Checked ${String(health.checkedAt || '').replace('T', ' ')}. Applications never change this status: a stopped application is a normal state.`) : null);
+      health ? h('p', { class: 'small muted' }, `Checked ${String(health.checkedAt || '').replace('T', ' ')}.`, h('span', { 'data-max-level': 'intermediate' }, ' Applications never change this status: a stopped application is a normal state.')) : null);
   }
 
   function foundationCard(c) {
