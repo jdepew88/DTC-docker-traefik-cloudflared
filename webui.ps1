@@ -395,7 +395,9 @@ function ConvertTo-ServiceView($Service, $Routers, $Managed) {
     exposure  = $(if (-not $Service.cloudflare.publish) { 'local' } elseif ($Service.cloudflare.access) { 'access' } else { 'public' })
     cloudflareManaged = $cf
     # The router as Traefik loaded it (matching and middleware order); the backend servers are on the Traefik service.
-    routerDetail = $(if ($router.Count -gt 0) { [ordered]@{ name = [string]$router[0].name; rule = [string]$router[0].rule; entryPoints = @($router[0].entryPoints); middlewares = @($router[0].middlewares); service = [string]$router[0].service; status = [string]$router[0].status } } else { $null })
+    # Traefik omits properties it has nothing for (a router without middlewares has no "middlewares"): read each one safely.
+    routerDetail = $(if ($router.Count -gt 0) { $r0 = $router[0]; $rp = { param($n) if ($r0.PSObject.Properties[$n]) { $r0.$n } else { $null } }
+        [ordered]@{ name = [string](& $rp 'name'); rule = [string](& $rp 'rule'); entryPoints = @(@(& $rp 'entryPoints') | Where-Object { $_ }); middlewares = @(@(& $rp 'middlewares') | Where-Object { $_ }); service = [string](& $rp 'service'); status = [string](& $rp 'status') } } else { $null })
   }
 }
 

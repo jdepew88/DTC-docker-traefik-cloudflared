@@ -196,6 +196,14 @@ else {
     $p2 = Invoke-WebUiChange $ui @{ op = 'add'; name = 'web-net'; service = @{ name = 'web-net'; hostnames = @('net.example.test'); middlewares = @('default-headers@file'); target = @{ type = 'docker'; host = $app1; port = 80; protocol = 'http' }; cloudflare = @{ publish = $false; access = $false } }; cloudflare = @{ automate = $false } }
     Test-Condition 'publish: over the shared network by container name' ($p2.Apply -and $p2.Apply.Data.ok) "$($p2.Plan.Status) $(if ($p2.Apply) { $p2.Apply.Body })"
     Start-Sleep -Seconds 2
+    # A route without any middleware: Traefik reports its router without a "middlewares" property; the services list
+    # must still answer (found in the final preview: it answered HTTP 500).
+    $p2b = Invoke-WebUiChange $ui @{ op = 'add'; name = 'bare'; service = @{ name = 'bare'; hostnames = @('bare.example.test'); middlewares = @(); target = @{ type = 'docker'; host = $app1; port = 80; protocol = 'http' }; cloudflare = @{ publish = $false; access = $false } }; cloudflare = @{ automate = $false } }
+    Start-Sleep -Seconds 2
+    $sv = Invoke-WebUi $ui GET '/api/services'
+    $bare = @($sv.Data.services | Where-Object { $_.service.name -eq 'bare' })[0]
+    Test-Condition 'services: a route without middlewares is listed with its router details (no middleware), not a server error' ($p2b.Apply -and $sv.Status -eq 200 -and $bare -and $bare.routerDetail -and @($bare.routerDetail.middlewares).Count -eq 0 -and $bare.routerDetail.name -eq 'svc-bare@file') "HTTP $($sv.Status) $($sv.Body.Substring(0, [Math]::Min(300, $sv.Body.Length)))"
+    $null = Invoke-WebUiChange $ui @{ op = 'remove'; name = 'bare'; cloudflare = @{ automate = $false } }
     $h2 = Invoke-WebUi $ui POST '/api/services/health' @{ name = 'web-net' }
     Test-Condition 'health: backend running on the shared network and HTTP 200 through Traefik' ((Get-Check $h2.Data 'backend').state -eq 'ok' -and (Get-Check $h2.Data 'http').state -eq 'ok' -and (Get-Check $h2.Data 'http').message -match '200') ($h2.Body)
 
