@@ -99,13 +99,21 @@
 
   // --- API ------------------------------------------------------------------------------------------------------------------
   const session = { csrf: '', onSignedOut: null };
+  // Page reads (Milestone 6): the slow, read-only data of one page. Leaving the page cancels them (newPage), so the next
+  // page does not wait behind answers nobody will see; the server skips a read whose browser has gone. A cancelled
+  // read never settles: the page that asked for it simply stops. Changes and the shared status reads are never cancelled.
+  const PAGE_READS = /^\/api\/(health(\?|$)|infrastructure$|overview$|applications$|services$|identity\?|onboarding(\/discover)?$|managers$|apps$|catalog)/;
+  let pageCtl = new AbortController();
+  function newPage() { try { pageCtl.abort(); } catch (e) { /* nothing to cancel */ } pageCtl = new AbortController(); }
+  const never = () => new Promise(() => {});
   async function api(method, path, body) {
     const opts = { method, headers: { Accept: 'application/json' }, credentials: 'same-origin' };
     if (method !== 'GET') { opts.headers['Content-Type'] = 'application/json'; opts.headers['X-CSRF-Token'] = session.csrf; opts.body = JSON.stringify(body || {}); }
+    else if (PAGE_READS.test(path)) opts.signal = pageCtl.signal;
     let res;
-    try { res = await fetch(path, opts); } catch (e) { throw new Error('The web UI server is not reachable. Is webui.ps1 still running?'); }
+    try { res = await fetch(path, opts); } catch (e) { if (e && e.name === 'AbortError') return never(); throw new Error('The web UI server is not reachable. Is webui.ps1 still running?'); }
     let data = null;
-    try { data = await res.json(); } catch (e) { data = null; }
+    try { data = await res.json(); } catch (e) { if (e && e.name === 'AbortError') return never(); data = null; }
     if (res.status === 401 && session.onSignedOut) session.onSignedOut();
     if (!res.ok) { const err = new Error((data && data.error) || `Request failed (HTTP ${res.status}).`); err.status = res.status; err.data = data || {}; throw err; }
     return data;
@@ -358,7 +366,7 @@
   }
 
   window.TPMUI = {
-    $, $$, arr, h, append, clear, fill, icon, chip, plainChip, checkItem, toast, session, api, withBusy, download, store, storeJson,
+    $, $$, arr, h, append, clear, fill, icon, chip, plainChip, checkItem, toast, session, api, newPage, withBusy, download, store, storeJson,
     getLevel, setLevel, onLevelChange, atLeast, getTheme, setTheme, gate, gateSpan, beginnerOnly,
     catalog, loadCatalog, topicLinks, help, field, output, diffBlock, kv, technical,
     setReviewScope, reviewPanel, isReviewed, topology, openDialog, wireDialogs, confirmDialog,

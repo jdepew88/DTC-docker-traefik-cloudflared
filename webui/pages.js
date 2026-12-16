@@ -463,9 +463,12 @@
     const d = s.dashboard;
     if (!d || !d.installed) { fill(main, head('Operate', 'Traefik Dashboard', ''), notInstalled(ctx, 'The Traefik dashboard')); return; }
     const out = [head('Operate', 'Traefik Dashboard', 'Traefik\'s own page of routers, services and middlewares: the first end-to-end test of the deployment, independent of your apps.')];
-    out.push(h('section', { class: 'card', 'data-help-host': '' }, h('div', { class: 'card-head' }, h('h2', null, 'On this PC'), help('traefik-dashboard', 'Dashboard')),
-      h('p', null, ext(d.localUrl)), h('p', { class: 'muted small' }, 'Always available, 127.0.0.1 only, independent of Cloudflare.')));
-    const pub = h('section', { class: 'card', 'data-help-host': '' }, h('div', { class: 'card-head' }, h('h2', null, 'Public, behind Cloudflare Access'), help('cf-access', 'Cloudflare Access')));
+    // Milestone 6: each address with its own evidence (configured, verified reachable, unreachable, not configured, not checked).
+    const reach = L.dashboardReach(d, s.status, s.verify);
+    const reachChip = (r) => h('span', { class: `chip ${{ verified: 'ok', unreachable: 'err', configured: 'info', 'not-configured': 'neutral', unchecked: 'neutral' }[r.state]}`, 'data-reach': r.state, title: r.why || null }, r.text);
+    out.push(h('section', { class: 'card', 'data-help-host': '', id: 'dash-local' }, h('div', { class: 'card-head' }, h('h2', null, 'On this PC'), help('traefik-dashboard', 'Dashboard'), h('span', { class: 'grow' }), reachChip(reach.local)),
+      h('p', null, ext(d.localUrl)), h('p', { class: 'muted small' }, `127.0.0.1 only, independent of Cloudflare. ${reach.local.why}`.trim())));
+    const pub = h('section', { class: 'card', 'data-help-host': '', id: 'dash-public' }, h('div', { class: 'card-head' }, h('h2', null, 'Public, behind Cloudflare Access'), help('cf-access', 'Cloudflare Access'), h('span', { class: 'grow' }), reachChip(reach.public)));
     if (d.enabled) {
       pub.append(h('p', null, ext(d.publicUrl)), h('p', { class: 'muted small' }, 'Cloudflare asks for a login first; only /dashboard/ and /api are routed. Requests that did not pass Cloudflare Access get 404 from Traefik.'),
         h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn danger-outline', onclick: (e) => ctx.startDashboardPlan({ disable: true }, e.currentTarget) }, 'Remove public dashboard…')));
@@ -489,7 +492,7 @@
     out.push(pub);
     const box = h('div', { id: 'dash-verify' }, s.verify ? window.TPMPages.renderVerification(ctx, s.verify) : null);
     out.push(h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', null, 'Verification'), h('span', { class: 'grow' }),
-      h('button', { type: 'button', class: 'btn small', onclick: (e) => withBusy(e.currentTarget, async () => { await window.TPMPages.runVerify(ctx); fill(box, window.TPMPages.renderVerification(ctx, s.verify)); }) }, icon('pulse'), 'Verify now')), box));
+      h('button', { type: 'button', class: 'btn small', onclick: (e) => withBusy(e.currentTarget, async () => { await window.TPMPages.runVerify(ctx); P.dashboard(main, ctx); }) }, icon('pulse'), 'Verify now')), box));
     fill(main, out);
   };
 

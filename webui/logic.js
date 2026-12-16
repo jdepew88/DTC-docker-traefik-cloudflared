@@ -876,7 +876,7 @@
       lines: [
         ['State', traefik ? traefik.detail : 'Not checked'],
         ['Routes', !infra ? 'Reading…' : !routers.length ? 'No enabled service yet' : `${loaded} of ${routers.length} loaded${broken ? ` · ${broken} with errors` : ''}${missing ? ` · ${missing} not loaded` : ''}`],
-        ['Dashboard', dash.publicUrl ? `Local, and a public route is configured (${String(dash.publicUrl).replace(/^https:\/\//, '')})` : 'Local only (this PC)'],
+        ['Dashboard', (() => { const r = dashboardReach(dash, overview && overview.status, null); return `On this PC: ${r.local.text.toLowerCase()}; public: ${r.public.state === 'not-configured' ? 'not configured' : `${r.public.text.toLowerCase()} (${String(dash.publicUrl || '').replace(/^https:\/\//, '')})`}`; })()],
       ],
       supporting: [],
     };
@@ -1093,6 +1093,30 @@
     ];
   }
 
+  // --- Runtime and health accuracy (Milestone 6) ------------------------------------------------------------------------
+  // Pure: where the Traefik dashboard is reachable, from evidence only. Local: Traefik's API (the dashboard port on
+  // 127.0.0.1) answered, or the verification's local check. Public: configured is not reachable; only the verification's
+  // public URL check (the Cloudflare Access login answering) verifies it. States: verified, unreachable, configured,
+  // not-configured, unchecked.
+  const REACH_TEXT = { verified: 'Verified reachable', unreachable: 'Unreachable', configured: 'Configured, not verified', 'not-configured': 'Not configured', unchecked: 'Not checked' };
+  function dashboardReach(dash, status, verify) {
+    const checks = {}; for (const c of (verify && verify.dv && verify.dv.checks) || []) if (c && c.id) checks[c.id] = c;
+    const st = (status && status.stack) || null;
+    const traefik = st && (st.Containers || []).find((c) => c && c.Role === 'traefik');
+    let local = 'unchecked'; let localWhy = '';
+    if (checks['local-dashboard']) { local = checks['local-dashboard'].state === 'ok' ? 'verified' : checks['local-dashboard'].state === 'failed' ? 'unreachable' : 'unchecked'; localWhy = checks['local-dashboard'].message || ''; }
+    else if (st && st.TraefikApi) { local = 'verified'; localWhy = 'Traefik\'s API answered on this PC.'; }
+    else if (traefik && traefik.State === 'running') { local = 'unreachable'; localWhy = 'Traefik runs, but its API does not answer.'; }
+    else if (traefik) { local = 'unreachable'; localWhy = `Traefik is ${traefik.State || 'not running'}.`; }
+    let pub = 'not-configured'; let pubWhy = '';
+    if (dash && dash.enabled) {
+      const c = checks['public-url'];
+      pub = !c ? 'configured' : c.state === 'ok' ? 'verified' : c.state === 'failed' ? 'unreachable' : 'configured';
+      pubWhy = c ? c.message || '' : 'Run the verification to check the public address.';
+    }
+    return { local: { state: local, text: REACH_TEXT[local], why: localWhy }, public: { state: pub, text: REACH_TEXT[pub], why: pubWhy } };
+  }
+
   // Pure: the availability line of one request-path check (POST /api/services/health).
   function pathAvailabilityText(r) {
     const a = r && r.availability;
@@ -1121,7 +1145,7 @@
     APP_FILTERS, APP_KIND_LABELS, PREFERENCE_LABELS, filterApps, appFilterCounts, appControls, coreHeadline, pathAvailabilityText,
     foundationCards, overviewFigures, attentionItems, PATH_LANES, middlewareChain, pathTopology, isAuthMiddleware,
     OWNERSHIP, appOwnership, appSourceText, routeAuthText, portText, appOpenTargets, appSecurityTargets, appMatches,
-    serviceReachability, authPolicyRows,
+    serviceReachability, authPolicyRows, REACH_TEXT, dashboardReach,
     suggestSubdomain, resolveHostnameInput, diagnosticTone,
     NAV_GROUPS, NAV_HUBS, navHubFor, navTabFor, navTabs,
   };

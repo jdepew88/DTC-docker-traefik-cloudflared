@@ -163,6 +163,16 @@ try {
   # One page load (overview, health, infrastructure) shares one status reading; any change forgets it.
   $s2 = Invoke-WebUi $ui GET '/api/overview'
   Test-Condition 'status memo: a second request within seconds reuses the same Docker and Traefik reading' ($s2.Status -eq 200 -and $s.Data.readAt -and $s2.Data.status.readAt -eq $s.Data.readAt) "$($s.Data.readAt) / $($s2.Data.status.readAt)"
+  # Milestone 6: a read whose browser has gone (a page change cancelled it) is skipped; the server goes on serving.
+  $gone = New-Object System.Net.Sockets.TcpClient
+  try {
+    $gone.Connect('127.0.0.1', $port)
+    $req = [Text.Encoding]::ASCII.GetBytes("GET /api/overview HTTP/1.1`r`nHost: 127.0.0.1:$port`r`nCookie: $($ui.Cookie)`r`nConnection: keep-alive`r`n`r`n")
+    $gone.GetStream().Write($req, 0, $req.Length)
+  } finally { $gone.Close() }
+  Start-Sleep -Milliseconds 300
+  $after = Invoke-WebUi $ui GET '/api/session'
+  Test-Condition 'a read whose browser disconnected does not disturb the server (the next request is answered)' ($after.Status -eq 200 -and $after.Data.ok) (Short $after)
   $null = Invoke-WebUi $ui POST '/api/validate' @{}
   $s3 = Invoke-WebUi $ui GET '/api/status'
   Test-Condition 'status memo: a change (POST) makes the next request read Docker again' ($s3.Status -eq 200 -and $s3.Data.readAt -and $s3.Data.readAt -ne $s.Data.readAt) "$($s.Data.readAt) / $($s3.Data.readAt)"
