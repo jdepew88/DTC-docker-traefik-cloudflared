@@ -49,6 +49,7 @@ function New-FakeTunnelToken([string]$TunnelId) {
   $json = ConvertTo-Json -Compress -InputObject ([ordered]@{ a = 'acc0000000000000000000000000001'; t = $TunnelId; s = 'dGVzdC1zZWNyZXQtbm90LXJlYWwtMDEyMzQ1Njc4OWFiY2RlZg==' })
   return [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))
 }
+function Test-PortBindable([int]$Port) { $l = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $Port); try { $l.ExclusiveAddressUse = $true; $l.Start(); return $true } catch { return $false } finally { try { $l.Stop() } catch { } } }
 function Test-PortOpen([int]$Port) { $c = New-Object System.Net.Sockets.TcpClient; try { $c.Connect('127.0.0.1', $Port); return $true } catch { return $false } finally { $c.Close() } }
 function Wait-File([string]$Path, [int]$Seconds = 40) { $d = (Get-Date).AddSeconds($Seconds); while (-not (Test-Path -LiteralPath $Path) -and (Get-Date) -lt $d) { Start-Sleep -Milliseconds 250 }; return (Test-Path -LiteralPath $Path) }
 function Invoke-Launcher([string[]]$Arguments, [int]$Seconds = 60) {
@@ -283,7 +284,14 @@ try {
   Test-Condition 'launcher: -Status reports the running manager' ($stat.Code -eq 0 -and $stat.Text -match "Running: http://127.0.0.1:$port1/") $stat.Text
   # Port collision: another program holds the port -> the next free one is used.
   $sd2 = Join-Path $work 'launcher-2'
-  $busy = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0); $busy.Start(); $busyPort = $busy.LocalEndpoint.Port
+  # Windows hands out ephemeral ports in sequence, so a port taken with port 0 is followed by the port that the
+  # launcher's next outbound connection gets: exactly the "next free" port it would choose. Hold a port far from where
+  # Windows is handing out ports instead, with the few ports after it free (where the dynamic range starts at 1024,
+  # any port is ephemeral, so the distance is what matters).
+  $probe = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0); $probe.Start(); $cursor = $probe.LocalEndpoint.Port; $probe.Stop()
+  $start = (($cursor - 1024 + 32000) % 64000) + 1024; if ($start -gt 65000) { $start = 20000 }
+  $busyPort = @($start..($start + 2000) | Where-Object { $c = $_; -not @(0..3 | Where-Object { -not (Test-PortBindable ($c + $_)) }) } | Select-Object -First 1)[0]
+  $busy = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $busyPort); $busy.Start()
   $l2 = Start-LauncherServer $sd2 $busyPort
   $null = $servers.Add($l2)
   $info3 = $null; if ($l2.Ready) { $info3 = Get-Content -Raw (Join-Path $sd2 'manager.json') | ConvertFrom-Json }
