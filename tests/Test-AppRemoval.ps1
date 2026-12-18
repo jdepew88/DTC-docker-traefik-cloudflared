@@ -50,7 +50,7 @@ function Bind([string]$Source, [string]$Target) { return [ordered]@{ type = 'bin
 
 # ===== Part 1: pure rules ===============================================================================================
 Test-Condition 'paths: Docker Desktop bind sources become Windows paths; folders inside the Docker VM are not Windows folders' (
-  (ConvertFrom-DockerBindSource '/run/desktop/mnt/host/l/DVR') -eq 'L:\DVR' -and (ConvertFrom-DockerBindSource '/host_mnt/c/Users/x/app/config') -eq 'C:\Users\x\app\config' -and
+  (ConvertFrom-DockerBindSource '/run/desktop/mnt/host/l/DVR') -eq 'L:\DVR' -and (ConvertFrom-DockerBindSource '/host_mnt/d/apps/x/config') -eq 'D:\apps\x\config' -and
   (ConvertFrom-DockerBindSource 'C:\apps\x') -eq 'C:\apps\x' -and (ConvertFrom-DockerBindSource '/var/lib/data') -eq '' -and (ConvertFrom-DockerBindSource '/run/desktop/mnt/host/c') -eq 'C:\') ''
 Test-Condition 'paths: inside means below the folder, separator-aware (C:\a\bc is not inside C:\a\b)' ((Test-RmPathInside 'C:\a\b\c' 'C:\A\B') -and -not (Test-RmPathInside 'C:\a\bc' 'C:\a\b') -and -not (Test-RmPathInside 'C:\a\b' 'C:\a\b' -Strict) -and (Test-RmPathInside 'C:\a\b' 'C:\a\b')) ''
 
@@ -236,7 +236,7 @@ try {
   $gdir = New-DockerGuard (Join-Path $work 'guard')
   $dec = { param($cl) Test-DockerGuardDecision $gdir $prefix $cl }
   Test-Condition 'guard: refuses changes to other containers, volumes, images and Compose projects; allows only this test''s objects' (
-    (& $dec 'rm -f channels-dvr') -and (& $dec 'volume rm channels-dvr_config') -and (& $dec 'image rm fancybits/channels-dvr:latest') -and (& $dec 'compose --project-directory C:\Users\x\.docker\projects\channels-dvr down') -and
+    (& $dec 'rm -f channels-dvr') -and (& $dec 'volume rm channels-dvr_config') -and (& $dec 'image rm fancybits/channels-dvr:latest') -and (& $dec 'compose --project-directory D:\docker\projects\channels-dvr down') -and
     (& $dec "compose --project-directory C:\Temp\$gammaP down") -and -not (& $dec "volume rm $prefix-alpha_data") -and -not (& $dec "image rm $prefix-img:1") -and -not (& $dec 'ps -a') -and -not (& $dec "compose --project-directory $work\apps\$prefix-alpha down")) ''
 
   # --- Fixtures (created directly by the test) ----------------------------------------------------------------------
