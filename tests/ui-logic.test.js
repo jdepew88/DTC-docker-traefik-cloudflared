@@ -883,5 +883,41 @@ test('dashboard: "Public + local" is never claimed from configuration; each side
   assert.strictEqual(L.dashboardReach({}, null, null).local.state, 'unchecked');
 });
 
+test('removal: chips, counts, the apply gate and the default operation', () => {
+  assert.deepStrictEqual(L.removalActionChip('delete', true), { label: 'Delete permanently', tone: 'err' });
+  assert.deepStrictEqual(L.removalActionChip('delete', false), { label: 'Delete', tone: 'warn' }); // images can be downloaded again
+  assert.strictEqual(L.removalActionChip('keep').tone, 'ok');
+  assert.strictEqual(L.removalStepChip('failed').tone, 'err');
+  assert.strictEqual(L.removalStepChip('not-run').label, 'Not run');
+  const plan = { canApply: true, typedConfirmation: 'shop', sections: [{ items: [{ action: 'remove' }, { action: 'delete' }, { action: 'keep' }, { action: 'keep' }] }] };
+  assert.deepStrictEqual(L.removalCounts(plan), { remove: 1, delete: 1, keep: 2, manual: 0, blocked: 0 });
+  assert.ok(!L.removalCanApply(plan, false, 'shop'));
+  assert.ok(!L.removalCanApply(plan, true, 'sho'));
+  assert.ok(L.removalCanApply(plan, true, ' shop '));
+  assert.ok(L.removalCanApply({ canApply: true, typedConfirmation: '' }, true, ''));
+  assert.ok(!L.removalCanApply({ canApply: false }, true, ''));
+  const ops = [{ id: 'unpublish', available: true }, { id: 'uninstall', available: false }, { id: 'everything', available: false }];
+  assert.strictEqual(L.removalDefaultOperation(ops, 'uninstall'), 'unpublish');
+  assert.strictEqual(L.removalDefaultOperation(ops.map((o) => Object.assign({}, o, { available: true })), 'uninstall'), 'uninstall');
+  assert.strictEqual(L.removalVerb('everything'), 'Remove everything');
+});
+
+test('findings: the change first; other services\' errors never hidden; their unchanged findings collapsed; reminders are not warnings', () => {
+  const g = L.changeFindingGroups({ resolved: 2, change: [{ service: 'shop', level: 'Warning', message: 'default-headers is not applied', preExisting: false }],
+    others: [{ service: 'nas', level: 'Warning', message: 'Certificate verification is disabled', preExisting: true },
+      { service: 'pc', level: 'Warning', message: 'The Windows app must listen on 0.0.0.0', preExisting: true },
+      { service: 'wiki', level: 'Error', message: 'bad rule', preExisting: true },
+      { service: 'other', level: 'Warning', message: 'now shadowed', preExisting: false }] });
+  assert.strictEqual(g.change.length, 1);
+  assert.strictEqual(g.resolved, 2);
+  assert.deepStrictEqual(g.blocking.map((i) => i.service), ['wiki']);
+  assert.deepStrictEqual(g.introduced.map((i) => i.service), ['other']);
+  assert.deepStrictEqual(g.unchanged.map((i) => i.service), ['nas', 'pc']);
+  assert.strictEqual(L.changeFindingTone(g.unchanged[1]), 'neutral');
+  assert.strictEqual(L.changeFindingLabel(g.unchanged[1]), 'pc: Reminder');
+  assert.strictEqual(L.changeFindingLabel(g.change[0]), 'shop: Warning (new)');
+  assert.deepStrictEqual(L.changeFindingGroups(null), { change: [], resolved: 0, blocking: [], introduced: [], unchanged: [] });
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 process.exit(failures.length ? 1 : 0);
