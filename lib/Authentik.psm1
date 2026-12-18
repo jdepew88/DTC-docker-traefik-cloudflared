@@ -858,6 +858,43 @@ function Remove-AuthentikAppProtection {
   return $actions.ToArray()
 }
 
+# Read-only: may the authentik objects of $Service be deleted with the application? $Record: DTC's record of protecting
+# the route (config\identity.json authentik.apps.<service>: applicationPk, providerPk). Deleting is allowed only when
+#   - the application dm-<service> and its proxy provider both exist and belong together,
+#   - no other authentik application uses that provider, and
+#   - DTC recorded protecting this route with exactly these objects (an application created by hand or by an earlier
+#     version without a record is kept: ownership cannot be verified).
+# States: dedicated | shared | not-recorded | absent | unavailable (the API could not be read; nothing is claimed).
+function Get-AuthentikAppCleanupAssessment {
+  param($Conn, [Parameter(Mandatory = $true)][string]$Service, $Record = $null)
+  $slug = "$($script:Prefix)$($Service.ToLowerInvariant())"
+  $out = [ordered]@{ state = 'unavailable'; slug = $slug; reason = ''; inOutpost = $false; applicationPk = ''; providerPk = 0; bindings = 0; otherApplications = @() }
+  if (-not $Conn) { $out.reason = 'DTC is not connected to authentik''s API'; return $out }
+  try {
+    $app = $null; try { $app = Invoke-AuthentikApi $Conn GET "/core/applications/$slug/" } catch { if ($_.Exception.Message -notmatch '404|Not found') { throw } }
+    $prov = @(Get-AuthentikList $Conn "/providers/proxy/?name=$([Uri]::EscapeDataString($slug))" | Where-Object { [string]$_.name -eq $slug })[0]
+    $embedded = @(Get-AuthentikList $Conn '/outposts/instances/' | Where-Object { [string](Get-AkProp $_ 'managed' '') -eq 'goauthentik.io/outposts/embedded' })[0]
+    if ($prov -and $embedded) { $out.inOutpost = (@(@(Get-AkProp $embedded 'providers' @()) | ForEach-Object { [int]$_ }) -contains [int]$prov.pk) }
+    if (-not $app -and -not $prov) { $out.state = 'absent'; $out.reason = "no application or provider named $slug exists"; return $out }
+    if ($app) { $out.applicationPk = [string](Get-AkProp $app 'pk' '') }
+    if ($prov) { $out.providerPk = [int]$prov.pk }
+    if ($app -and $prov -and [int](Get-AkProp $app 'provider' 0) -ne [int]$prov.pk) { $out.state = 'shared'; $out.reason = "application $slug uses another provider than '$slug'; kept because they do not belong together"; return $out }
+    if ($prov) {
+      $users = @(Get-AuthentikList $Conn "/core/applications/?provider=$([int]$prov.pk)" | Where-Object { [int](Get-AkProp $_ 'provider' 0) -eq [int]$prov.pk -and [string]$_.slug -ne $slug } | ForEach-Object { [string]$_.slug })
+      if ($users.Count) { $out.otherApplications = $users; $out.state = 'shared'; $out.reason = "its provider is also used by $($users -join ', '); kept"; return $out }
+    }
+    $recApp = [string]$(if ($Record) { Get-AkProp $Record 'applicationPk' '' } else { '' })
+    $recProv = [int]$(if ($Record) { Get-AkProp $Record 'providerPk' 0 } else { 0 })
+    $matches2 = ((-not $app) -or ($recApp -and $recApp -eq $out.applicationPk)) -and ((-not $prov) -or ($recProv -and $recProv -eq $out.providerPk))
+    if (-not $Record -or -not $matches2) { $out.state = 'not-recorded'; $out.reason = 'DTC has no record of creating these objects for this route (created by hand or by an earlier version); kept'; return $out }
+    if ($app -and (Get-AkProp $app 'pbm_uuid' '')) { $out.bindings = @(Get-AuthentikList $Conn "/policies/bindings/?target=$([string]$app.pbm_uuid)").Count }
+    $out.state = 'dedicated'; $out.reason = 'created by DTC for this route and used by nothing else'
+  } catch {
+    $out.state = 'unavailable'; $out.reason = "authentik's API could not be read: $($_.Exception.Message)"
+  }
+  return $out
+}
+
 # --- Verification -------------------------------------------------------------------------------------------------------
 
 # Asks authentik to start a Google sign-in (as a browser on the public hostname would) and checks the redirect to
@@ -1031,7 +1068,7 @@ function Test-AuthentikGoogleCallback {
   return [pscustomobject]$out
 }
 
-Export-ModuleMember -Function Invoke-AkHttp, Get-AuthentikHealth, New-AuthentikConnection, Invoke-AuthentikApi, Get-AuthentikList, Test-AuthentikToken, Test-AuthentikCredential, Get-AuthentikOverview,
+Export-ModuleMember -Function Get-AuthentikAppCleanupAssessment, Invoke-AkHttp, Get-AuthentikHealth, New-AuthentikConnection, Invoke-AuthentikApi, Get-AuthentikList, Test-AuthentikToken, Test-AuthentikCredential, Get-AuthentikOverview,
   Get-GoogleOAuthSettings, ConvertFrom-GoogleClientJson, Test-GoogleClientId, Test-GoogleClientSecret, ConvertTo-OwnerEmail, New-OwnerEnrollmentExpression, Get-AuthentikOwnersGroupName, Get-AuthentikGroup, Sync-AuthentikOwnersGroup,
   Sync-AuthentikOutpost, Sync-AuthentikGoogleSource, Find-AuthentikOwner, Get-AuthentikOwnerCheck, Set-AuthentikUserInternal, Complete-AuthentikOwner, Sync-AuthentikLoginPage, Restore-AuthentikLoginPage, Sync-AuthentikAppProtection, Remove-AuthentikAppProtection, Test-AuthentikGoogleRedirect,
   Get-AuthentikSourceLogins, Get-AuthentikAppAccessEvidence, Wait-AuthentikOutpost, Test-ForwardAuthChallenge, Get-AuthentikCustomLoginFlow, Test-AuthentikGoogleCallback

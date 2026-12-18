@@ -76,6 +76,7 @@ Import-Module (Join-Path $here 'lib\ComposeLifecycle.psm1') -Force
 Import-Module (Join-Path $here 'lib\AppStatus.psm1') -Force
 Import-Module (Join-Path $here 'lib\IntegrationModel.psm1') -Force
 Import-Module (Join-Path $here 'lib\AppInstances.psm1') -Force
+Import-Module (Join-Path $here 'lib\AppRemoval.psm1') -Force
 Import-Module (Join-Path $here 'lib\SecretStore.psm1') -Force
 Import-Module (Join-Path $here 'lib\CredentialManager.psm1') -Force
 Import-Module (Join-Path $here 'lib\RoutingModel.psm1') -Force
@@ -179,6 +180,7 @@ $StaticFiles = @{
   '/brands.js' = @('brands.js', 'text/javascript; charset=utf-8')
   '/explorer.js' = @('explorer.js', 'text/javascript; charset=utf-8')
   '/overview.js' = @('overview.js', 'text/javascript; charset=utf-8')
+  '/removal.js' = @('removal.js', 'text/javascript; charset=utf-8')
   '/discover.js' = @('discover.js', 'text/javascript; charset=utf-8')
   '/catalog.js' = @('catalog.js', 'text/javascript; charset=utf-8')
   '/provision.js' = @('provision.js', 'text/javascript; charset=utf-8')
@@ -637,6 +639,9 @@ function Build-ChangePlan($Body, $Owner = $null) {
   $dash = Read-DashboardConfig -Settings $settings
   if ($dash.hostname -and $new -and @($new.hostnames) -contains $dash.hostname) { Stop-Request 400 "$($dash.hostname) is the public Traefik dashboard's hostname. Choose another hostname." }
   $traefik = Get-ServicePlan -Settings $settings -Services $list
+  # The same validation of the registry as it is now: findings that exist before the change are told apart from
+  # findings the change introduces (Split-ChangeFindings).
+  $beforeIssues = @(); try { $beforeIssues = @((Get-ServicePlan -Settings $settings -Services $services).Issues) } catch { }
   $others = @($list | Where-Object { $null -eq $new -or $_.name -ne $new.name })
   if ($dash.hostname) { $others += Get-DashboardPseudoService $settings $dash.hostname }
   $cf = $null
@@ -667,7 +672,7 @@ function Build-ChangePlan($Body, $Owner = $null) {
   }
   return [pscustomobject]@{
     Op = $op; Summary = $summary; Settings = $settings; Traefik = $traefik; Cloudflare = $cf; New = $new; Previous = $previous
-    Notes = @($notes + @($check.Warnings)); Backend = $check.Verdict; TraefikKey = $traefikKey
+    Notes = @($notes + @($check.Warnings)); Backend = $check.Verdict; TraefikKey = $traefikKey; BeforeIssues = $beforeIssues
   }
 }
 
@@ -693,6 +698,9 @@ function ConvertTo-PlanView($Plan, [string]$PlanId) {
     needsBackendAck = [bool]($Plan.Backend -and $Plan.Backend.state -eq 'failed')
     # The findings of this change only, with stable identifiers, each shown once (lib\IntegrationModel.psm1).
     diagnostics = @((Get-PlanDiagnostics $Plan).diagnostics)
+    # The validation findings of this change (new or existing), how many it resolves, and the unchanged findings of
+    # other services (shown collapsed; the full validation still runs and still blocks on errors).
+    context = (Split-ChangeFindings @(Get-Prop2 $Plan 'BeforeIssues' @()) @($t.Issues) @(@($(if ($Plan.New) { [string]$Plan.New.name }), $(if ($Plan.Previous) { [string]$Plan.Previous.name })) | Where-Object { $_ } | Select-Object -Unique))
   }
 }
 
@@ -2866,6 +2874,316 @@ function Get-AppRemovePlan($Body) {
   Assert-Installed
   $a = Find-InstalledApp ([string](Get-Field $Body 'project' ''))
   return Get-AppRemovalInventory $a (Get-Settings)
+}
+
+# --- Application removal (1.6.1): Unpublish, Uninstall, Remove everything --------------------------------------------
+# One flow from the Applications page (lib\AppRemoval.psm1, docs\app-removal.md). The preview is computed from facts
+# (Docker, the service registry, a Cloudflare plan per route, authentik read-only); applying recomputes it, refuses if it
+# changed, and runs its steps in order: recovery point, routes with their Cloudflare records, authentik, containers,
+# then only the data and images that were chosen. Every step reports done, skipped, failed or not run; a retry previews
+# again from the current state, so finished steps are never repeated.
+
+# Folders below $Path that are junctions or symbolic links (not followed). Deleting through one could reach data
+# elsewhere, so such a folder is never deleted by DTC.
+function Find-RemovalLinks([string]$Path) {
+  if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Container)) { return @() }
+  $found = New-Object System.Collections.ArrayList
+  $stack = New-Object System.Collections.Stack; $stack.Push((Get-Item -LiteralPath $Path -Force))
+  $n = 0
+  while ($stack.Count -and $n -lt 20000) {
+    $d = $stack.Pop(); $n++
+    if ($d.Attributes -band [IO.FileAttributes]::ReparsePoint) { $null = $found.Add($d.FullName); continue }
+    try { foreach ($c in @(Get-ChildItem -LiteralPath $d.FullName -Force -ErrorAction Stop)) { if ($c.Attributes -band [IO.FileAttributes]::ReparsePoint) { $null = $found.Add($c.FullName) } elseif ($c.PSIsContainer) { $stack.Push($c) } } }
+    catch { $null = $found.Add($d.FullName) }
+  }
+  if ($stack.Count) { $null = $found.Add($Path) }   # too large to check completely: treated as linked (kept)
+  return $found.ToArray()
+}
+
+function Test-RemovalCloudflareReady($Settings) {
+  $cf = Read-CloudflareConfig -Settings $Settings
+  $token = Get-CloudflareApiTokenInfo -Settings $Settings
+  return [bool]($token.Stored -and $token.Readable -and $cf.accountId -and $cf.tunnelId)
+}
+
+# The application behind an id of the Applications list (dtc:, registry:, docker:, route:), with its containers and the
+# DTC routes that publish it.
+function Resolve-RemovalApp([string]$Id, $Settings, [object[]]$All, [object[]]$Services) {
+  $routeTo = { param([string[]]$Names) @($Services | Where-Object { [string]$_.target.type -eq 'docker' -and $Names -contains [string]$_.target.host }) }
+  $app = [ordered]@{ id = $Id; name = $Id; kind = ''; project = ''; folder = ''; createdByManager = $false; protectedReason = ''; managedBy = ''; instanceId = ''; record = $null; containers = @(); routes = @() }
+  if ($Id -match '^dtc:(.+)$') {
+    $p = $Matches[1]
+    $rec = @(Read-AppsRegistry $Settings | Where-Object { [string]$_.project -eq $p })[0]
+    if (-not $rec) { Stop-Request 404 "No application '$p' is installed by this manager." }
+    $app.kind = 'managed'; $app.project = $p; $app.record = $rec; $app.folder = [string](Get-Prop2 $rec 'folder' '')
+    $app.name = $(if (Get-Prop2 $rec 'label' '') { [string]$rec.label } else { [string](Get-Prop2 $rec 'name' $p) })
+    $app.createdByManager = ([string](Get-Prop2 $rec 'origin' '') -ne 'adopted')
+    $app.containers = @($All | Where-Object { [string]$_.project -eq $p -and -not $_.oneoff })
+    $app.routes = @(& $routeTo @($app.containers | ForEach-Object { [string]$_.name }))
+  } elseif ($Id -match '^registry:(.+)$') {
+    $iid = $Matches[1]
+    $reg = Read-ContractRegistry $Settings
+    $inst = @(@($reg.instances) | Where-Object { [string]$_.instanceId -eq $iid })[0]
+    if (-not $inst) { Stop-Request 404 'No such application in the registry.' }
+    $app.instanceId = $iid; $app.name = [string]$inst.name; $app.record = $inst
+    $app.kind = $(if ([string]$inst.mode -eq 'integrated') { 'integrated' } else { 'observed' })
+    $app.managedBy = [string](Get-Prop2 (Get-Prop2 $inst 'authority' $null) 'label' 'Another tool')
+    $t = Get-Prop2 $inst 'target' $null; $proj = [string](Get-Prop2 $t 'project' ''); $cn = [string](Get-Prop2 $t 'container' '')
+    $app.project = $proj
+    $app.containers = @(if ($proj) { @($All | Where-Object { [string]$_.project -eq $proj -and -not $_.oneoff }) } elseif ($cn) { @($All | Where-Object { [string]$_.name -eq $cn }) })
+    $names = @(@($app.containers | ForEach-Object { [string]$_.name }) + @($cn) | Where-Object { $_ })
+    $app.routes = @($Services | Where-Object { ($_.PSObject.Properties['owner'] -and [string]$_.owner.instanceId -eq $iid) -or (-not $_.PSObject.Properties['owner'] -and [string]$_.target.type -eq 'docker' -and $names -contains [string]$_.target.host) })
+    if ([string](Get-Prop2 $inst 'kind' '') -eq 'endpoint' -or (Get-Prop2 $inst 'endpoint' $null)) { $app.kind = 'outside' }
+  } elseif ($Id -match '^docker:(.+)$') {
+    $k = $Matches[1]
+    $app.kind = 'external'
+    $app.containers = @($All | Where-Object { ([string]$_.project -eq $k -or [string]$_.name -eq $k) -and -not $_.oneoff })
+    $app.project = $(if (@($app.containers | Where-Object { [string]$_.project -eq $k }).Count) { $k } else { '' })
+    $app.routes = @(& $routeTo @(@($app.containers | ForEach-Object { [string]$_.name }) + $k))
+    $app.name = $(if ($app.routes.Count -and $app.routes[0].PSObject.Properties['displayName'] -and $app.routes[0].displayName) { [string]$app.routes[0].displayName } else { $k })
+  } elseif ($Id -match '^route:(.+)$') {
+    $rn = $Matches[1]
+    $app.kind = 'outside'
+    $app.routes = @($Services | Where-Object { [string]$_.name -eq $rn })
+    if (-not $app.routes.Count) { Stop-Request 404 "No route '$rn'." }
+    $app.name = $(if ($app.routes[0].PSObject.Properties['displayName'] -and $app.routes[0].displayName) { [string]$app.routes[0].displayName } else { $rn })
+  } else { Stop-Request 400 'Unknown application id.' }
+  # DTC's own stack and the sign-in provider are never removed from here.
+  $stackNames = @(@((Get-StackContainerNames $Settings).Values) + @($Settings.WhoamiContainer) | Where-Object { $_ })
+  $cnames = @($app.containers | ForEach-Object { [string]$_.name })
+  $idc = $null; try { $idc = Read-IdentityConfig -Settings $Settings } catch { }
+  $akProject = [string](Get-Prop2 (Get-Prop2 $idc 'authentik' $null) 'project' ''); $akServer = [string](Get-Prop2 (Get-Prop2 $idc 'authentik' $null) 'serverContainer' '')
+  $akRoute = [string](Get-Prop2 (Get-Prop2 $idc 'authentik' $null) 'service' '')
+  if (($app.project -and $app.project -eq [string]$Settings.StackName) -or @($cnames | Where-Object { $stackNames -contains $_ }).Count) { $app.protectedReason = 'This is part of DTC''s own stack (Traefik, cloudflared, socket proxy). It is never removed from here.' }
+  elseif (($app.project -and $akProject -and $app.project -eq $akProject) -or ($akServer -and $cnames -contains $akServer) -or ($akRoute -and @($app.routes | Where-Object { [string]$_.name -eq $akRoute }).Count)) { $app.protectedReason = 'This is the sign-in provider (authentik) that protects other applications. Manage it on Identity & Access; it is never removed from here.' }
+  return $app
+}
+
+function Get-RemovalCredentials($App, $Settings) {
+  if (-not $App.project) { return @() }
+  $dir = Join-Path $Settings.InstallPath 'config\initialization'
+  $out = @()
+  foreach ($c in @($App.containers)) {
+    $svc = [string](Get-Prop2 $c 'service' ''); if (-not $svc) { continue }
+    $key = Get-InitializationKey "guacamole|$($App.project)|$svc|"
+    if (Test-Path -LiteralPath (Join-Path $dir "$key.json")) { $out += [ordered]@{ name = "init-$key-admin"; label = "first-run administrator of $($c.name)"; journal = (Join-Path $dir "$key.json") } }
+  }
+  return $out
+}
+
+# Everything the removal preview needs, gathered read-only.
+function Get-AppRemovalContext($Body) {
+  Assert-Installed
+  $settings = Get-Settings
+  $operation = [string](Get-Field $Body 'operation' 'unpublish')
+  if ($operation -notin 'unpublish', 'uninstall', 'everything') { Stop-Request 400 'operation must be unpublish, uninstall or everything.' }
+  $all = @(Get-AllContainerFacts)
+  $services = @((Read-ServiceRegistry -Settings $settings).services)
+  $app = Resolve-RemovalApp ([string](Get-Field $Body 'app' '')) $settings $all $services
+  $options = Get-RemovalOptions $operation ([pscustomobject]@{ deleteData = (Get-Field $Body 'deleteData' $false); deleteImages = (Get-Field $Body 'deleteImages' $false); removeAuth = (Get-Field $Body 'removeAuth' $null) })
+  $cfReady = Test-RemovalCloudflareReady $settings
+  $cfg = Read-CloudflareConfig -Settings $settings
+  $idc = $null; try { $idc = Read-IdentityConfig -Settings $settings } catch { }
+  # authentik cleanup that an earlier removal of this application could not finish (authentik was unreachable then).
+  $leftover = @()
+  $akApps = Get-Prop2 (Get-Prop2 $idc 'authentik' $null) 'apps' $null
+  if ($akApps) { foreach ($p in $akApps.PSObject.Properties) { $pr = Get-Prop2 $p.Value 'pendingRemoval' $null; if ($pr -and [string](Get-Prop2 $pr 'app' '') -eq $app.id -and -not @($services | Where-Object { [string]$_.name -eq $p.Name }).Count) { $leftover += $p.Name } } }
+  $akConn = $null; $akWhy = ''
+  if ($leftover.Count -or @($app.routes | Where-Object { $_.PSObject.Properties['auth'] -and $_.auth -and [string]$_.auth.provider -eq 'authentik' }).Count) {
+    try { $ctx = Get-IdentityContext; $akConn = $ctx.Conn; if (-not $akConn) { $akWhy = $(if ($ctx.Facts -and $ctx.Facts.token -and $ctx.Facts.token.message) { [string]$ctx.Facts.token.message } else { 'authentik is not running or DTC has no working API token' }) } }
+    catch { $akWhy = $_.Exception.Message }
+  }
+  $unrelated = 0
+  $routes = @(foreach ($r in $app.routes) {
+      $plan = Build-ChangePlan ([pscustomobject]@{ op = 'remove'; name = [string]$r.name; cloudflare = [pscustomobject]@{ automate = $cfReady; cleanup = $true } })
+      $d = Get-PlanDiagnostics $plan
+      $unrelated = [Math]::Max($unrelated, [int]$d.unrelated)
+      $blk = @()
+      if ($d.unrelatedErrors) { $blk += [ordered]@{ id = 'registry.unrelated-errors'; message = "$($d.unrelatedErrors) other service definition(s) already have errors, so no route can be removed until they are fixed. This is an existing problem, not caused by this removal."; resolution = 'Fix them on Published Services, then preview again.'; preExisting = $true } }
+      $auth = $null
+      if ($r.PSObject.Properties['auth'] -and $r.auth -and [string]$r.auth.provider -eq 'authentik') {
+        $rec = Get-Prop2 (Get-Prop2 (Get-Prop2 $idc 'authentik' $null) 'apps' $null) ([string]$r.name) $null
+        $as = $(if ($akConn) { Get-AuthentikAppCleanupAssessment -Conn $akConn -Service ([string]$r.name) -Record $rec } else { [ordered]@{ state = 'unavailable'; slug = "dm-$(([string]$r.name).ToLowerInvariant())"; reason = $akWhy; inOutpost = $false; bindings = 0 } })
+        $auth = [ordered]@{ provider = 'authentik'; assessment = $as }
+      }
+      [ordered]@{ name = [string]$r.name; hostnames = @($r.hostnames); publish = [bool]$r.cloudflare.publish
+        files = @(@($plan.Traefik.Changes | Where-Object { $_.Action -ne 'unchanged' }) | ForEach-Object { [string]$_.File })
+        cloudflare = [ordered]@{ connected = [bool]$plan.Cloudflare.Connected; tunnelName = [string]$cfg.tunnelName
+          actions = @(@($plan.Cloudflare.Actions) | ForEach-Object { [ordered]@{ step = [string]$_.Step; kind = [string]$_.Kind; hostname = [string]$_.Hostname; summary = [string]$_.Summary; detail = [string]$_.Detail; id = [string]$_.Id } })
+          notes = @($plan.Cloudflare.Notes); errors = @($plan.Cloudflare.Errors); manualSteps = @($plan.Cloudflare.ManualSteps) }
+        auth = $auth; blockers = $blk }
+    })
+  foreach ($name in $leftover) {
+    $rec = Get-Prop2 $akApps $name $null
+    $as = $(if ($akConn) { Get-AuthentikAppCleanupAssessment -Conn $akConn -Service $name -Record $rec } else { [ordered]@{ state = 'unavailable'; slug = "dm-$($name.ToLowerInvariant())"; reason = $akWhy; inOutpost = $false; bindings = 0 } })
+    $routes += [ordered]@{ name = $name; hostnames = @(); publish = $false; files = @(); leftover = $true
+      cloudflare = [ordered]@{ connected = $true; tunnelName = ''; actions = @(); notes = @(); errors = @(); manualSteps = @() }
+      auth = [ordered]@{ provider = 'authentik'; assessment = $as }; blockers = @() }
+  }
+  $uninstall = ($operation -in 'uninstall', 'everything')
+  $data = $null; $images = @(); $creds = @(); $networks = @(); $hasBackup = $false
+  if ($uninstall -and $app.kind -eq 'managed') {
+    $files = @(); if ($app.folder -and (Test-Path -LiteralPath $app.folder)) { $files = @(Get-ChildItem -LiteralPath $app.folder -Force -File | Where-Object { Test-GeneratedAppFile $_.Name } | ForEach-Object { $_.Name }) }
+    $links = @()
+    foreach ($c in $app.containers) { foreach ($m in @($c.mounts | Where-Object { $_.type -eq 'bind' })) { $p = ConvertFrom-DockerBindSource ([string]$m.source); if ($p -and $app.folder -and (Test-RmPathInside $p $app.folder -Strict)) { $links += @(Find-RemovalLinks $p) } } }
+    $data = Get-RemovalDataInventory -Project $app.project -Folder $app.folder -CreatedByManager $app.createdByManager -Containers $app.containers -All $all -LinkedPaths $links -FolderFiles $files
+    $ids = @($app.containers | ForEach-Object { [string]$_.imageId } | Where-Object { $_ } | Select-Object -Unique)
+    $imgFacts = @{}
+    if ($ids.Count) { $ir = Invoke-Docker @(@('image', 'inspect') + $ids); if ($ir.ExitCode -eq 0 -or @($ir.Output).Count) { try { foreach ($x in @((@($ir.Output) -join "`n") | ConvertFrom-Json)) { $refs = @(@($x.RepoTags) | Where-Object { $_ -and $_ -ne '<none>:<none>' }); if (-not $refs.Count) { $refs = @(@($x.RepoDigests) | Where-Object { $_ }) }; $imgFacts[[string]$x.Id] = [ordered]@{ id = [string]$x.Id; refs = $refs; size = [long]$x.Size } } } catch { } } }
+    $images = @(Get-RemovalImageInventory -Containers $app.containers -All $all -Images $imgFacts)
+    $creds = @(Get-RemovalCredentials $app $settings)
+    try { $hasBackup = [bool]@(Get-AppBackupList $app.record).Count } catch { }
+    $catalog = @(Get-CatalogApps -CatalogDir $CatalogDir | Where-Object { -not @($_.errors).Count })
+    try { $inv = Get-RemovalInventory -Instance (ConvertTo-AppInstance $app.record $catalog) -Containers $app.containers -All $all -ProxyNetwork $settings.ProxyNetwork; $networks = @($inv.networks) } catch { }
+  }
+  return [pscustomobject]@{ Settings = $settings; App = $app; Operation = $operation; Options = $options; Routes = $routes; Data = $data; Images = $images; Credentials = $creds; Networks = $networks; HasBackup = $hasBackup; Unrelated = $unrelated; CloudflareReady = $cfReady; AuthentikConn = $akConn }
+}
+
+function ConvertTo-AppRemovalView($Ctx) {
+  $a = $Ctx.App
+  $model = Get-AppRemovalPlanModel -App ([pscustomobject]@{ id = $a.id; name = $a.name; kind = $a.kind; project = $a.project; folder = $a.folder; createdByManager = $a.createdByManager; protectedReason = $a.protectedReason; routeCount = @($Ctx.Routes).Count; managedBy = $a.managedBy; instanceId = $a.instanceId }) `
+    -Operation $Ctx.Operation -Options $Ctx.Options -Containers $a.containers -Routes @($Ctx.Routes) -Data $Ctx.Data -Images $Ctx.Images -Credentials $Ctx.Credentials -Networks $Ctx.Networks -HasBackup $Ctx.HasBackup -UnrelatedFindings $Ctx.Unrelated
+  $model['key'] = Get-TextSha256 ([string]$model.keyText)
+  $model.Remove('keyText')
+  return $model
+}
+
+function Get-AppRemovalPlanRequest($Body) { return (ConvertTo-AppRemovalView (Get-AppRemovalContext $Body)) }
+
+# Removes one folder that the preview listed as dedicated data: still inside the application's folder, still free of
+# links, never its backups folder.
+function Remove-RemovalFolder([string]$Path, [string]$AppFolder) {
+  if (-not (Test-Path -LiteralPath $Path)) { return 'skipped' }
+  if (-not (Test-RmPathInside $Path $AppFolder -Strict) -or (Test-RmPathInside $Path (Join-Path $AppFolder 'backups'))) { throw "$Path is not a data folder of this application." }
+  if (@(Find-RemovalLinks $Path).Count) { throw "$Path now contains a link to another location; it was not deleted." }
+  Remove-Item -LiteralPath $Path -Recurse -Force
+  return 'done'
+}
+
+function Invoke-AppRemovalStep($Ctx, $Step) {
+  $settings = $Ctx.Settings; $a = $Ctx.App
+  switch ($Step.kind) {
+    'recovery-point' { $rp = New-ChangeRecoveryPoint "Before $($Ctx.Operation) of $($a.name)"; return @('done', "Recovery point $rp") }
+    'route' {
+      if (-not @((Read-ServiceRegistry -Settings $settings).services | Where-Object { [string]$_.name -eq $Step.target }).Count) { return @('skipped', 'Already removed.') }
+      $plan = Build-ChangePlan ([pscustomobject]@{ op = 'remove'; name = [string]$Step.target; cloudflare = [pscustomobject]@{ automate = (Test-RemovalCloudflareReady $settings); cleanup = $true } })
+      $r = Invoke-ChangePlanSteps $plan @()
+      $msg = (@($r.steps | ForEach-Object { "$($_.name): $($_.status)$(if ($_.message) { " ($($_.message))" })" }) -join '; ')
+      if (-not $r.ok) { return @('failed', "Not removed. $msg") }
+      return @('done', $msg)
+    }
+    'authentik' {
+      $ctx = $null; try { $ctx = Get-IdentityContext } catch { }
+      if (-not $ctx -or -not $ctx.Conn) { return @('failed', 'authentik''s API cannot be reached, so its objects for this route were not changed. The route is gone, so nothing is reachable without sign-in. Retry when authentik runs.') }
+      $cfg = Read-IdentityConfig -Settings $settings
+      $rec = Get-Prop2 (Get-Prop2 $cfg.authentik 'apps' $null) ([string]$Step.target) $null
+      $as = Get-AuthentikAppCleanupAssessment -Conn $ctx.Conn -Service ([string]$Step.target) -Record $rec
+      if ($as.state -eq 'unavailable') { return @('failed', "authentik was not changed: $($as.reason)") }
+      if ($as.state -eq 'shared') {
+        # Another authentik application uses the same provider: nothing in authentik is changed (not even the outpost).
+        Set-IdentityApp $cfg ([string]$Step.target) $null; Save-IdentityConfig -Settings $settings -Config $cfg
+        return @('skipped', "authentik was not changed: $($as.reason).")
+      }
+      $delete = ([bool]$Step.deleteObjects -and $as.state -eq 'dedicated')
+      $acts = @()
+      if ($as.state -ne 'absent') { $acts = @(Remove-AuthentikAppProtection -Conn $ctx.Conn -Service ([string]$Step.target) -DeleteObjects:$delete) }
+      Set-IdentityApp $cfg ([string]$Step.target) $null
+      Save-IdentityConfig -Settings $settings -Config $cfg
+      $State.IdpChecks.Remove([string]$Step.target)
+      $done = @($acts | Where-Object { $_.Kind -ne 'none' } | ForEach-Object { $_.Summary })
+      $kept = @($acts | Where-Object { $_.Kind -eq 'none' } | ForEach-Object { $_.Summary })
+      return @($(if ($done.Count) { 'done' } else { 'skipped' }), ((@($done) + @($kept)) -join '; '))
+    }
+    'integration' {
+      $reg = Read-ContractRegistry $settings
+      $inst = @(@($reg.instances) | Where-Object { [string]$_.instanceId -eq $Step.target })[0]
+      if (-not $inst) { return @('skipped', 'No longer recorded.') }
+      $msg = ''
+      $net = [string](Get-ObProp $inst 'networkAttachedByDtc' '')
+      if ($net -and [string]$inst.target.container) { $nr = Invoke-Docker network disconnect $net ([string]$inst.target.container); $msg = "Network attachment $net $(if ($nr.ExitCode -eq 0) { 'removed (the container kept running)' } else { 'not removed (it may have been recreated already)' }). " }
+      $inst.mode = 'observed'; $inst.integrations = @(); $inst.updatedAt = (Get-Date).ToUniversalTime().ToString('s') + 'Z'
+      Save-ContractRegistry $settings $reg
+      return @('done', "$($msg)Recorded as observed.")
+    }
+    'containers' {
+      $left = @(Get-ComposeProjectContainers ([string]$Step.target))
+      if (-not $left.Count) { return @('skipped', 'No container left.') }
+      $files = @(Get-AppComposeFiles $a.record | Where-Object { Test-Path -LiteralPath $_ })
+      $args2 = $(if ($files.Count) { @((Get-AppComposeArgs $a.record) + @('down')) } else { @('compose', '-p', [string]$Step.target, 'down') })
+      $r = Invoke-Docker @args2
+      $still = @(Get-ComposeProjectContainers ([string]$Step.target))
+      if ($r.ExitCode -ne 0 -or $still.Count) { return @('failed', "docker compose down failed: $((ConvertTo-RedactedText @($r.Output)) -join ' ')") }
+      return @('done', "Removed $(@($left | ForEach-Object { $_.name }) -join ', ').")
+    }
+    'volume' {
+      if ((Invoke-Docker volume inspect ([string]$Step.target)).ExitCode -ne 0) { return @('skipped', 'Already deleted.') }
+      $r = Invoke-Docker volume rm ([string]$Step.target)
+      if ($r.ExitCode -ne 0) { return @('failed', ((ConvertTo-RedactedText @($r.Output)) -join ' ')) }
+      return @('done', 'Deleted.')
+    }
+    'folder' { $s = Remove-RemovalFolder ([string]$Step.target) $a.folder; return @($s, $(if ($s -eq 'done') { 'Deleted.' } else { 'Already deleted.' })) }
+    'files' {
+      if (-not (Test-Path -LiteralPath $a.folder)) { return @('skipped', 'The folder no longer exists.') }
+      $gone = @(); foreach ($f in @(Get-ChildItem -LiteralPath $a.folder -Force -File)) { if (Test-GeneratedAppFile $f.Name) { $f.IsReadOnly = $false; Remove-Item -LiteralPath $f.FullName -Force; $gone += $f.Name } }
+      $removed = $false; if (-not @(Get-ChildItem -LiteralPath $a.folder -Force).Count) { Remove-Item -LiteralPath $a.folder -Force; $removed = $true }
+      return @('done', "Deleted $($gone -join ', ').$(if ($removed) { ' The folder was empty and was removed.' } else { ' The folder stays (other files, for example backups, are in it).' })")
+    }
+    'credential' {
+      $c = @($Ctx.Credentials | Where-Object { $_.name -eq $Step.target })[0]
+      Remove-ProtectedSecret -Settings $settings -Name ([string]$Step.target)
+      if ($c -and (Test-Path -LiteralPath $c.journal)) { Remove-Item -LiteralPath $c.journal -Force }
+      return @('done', 'Deleted.')
+    }
+    'image' {
+      if ((Invoke-Docker image inspect ([string]$Step.target)).ExitCode -ne 0) { return @('skipped', 'Already deleted.') }
+      $out = @(); foreach ($ref in @($Step.refs)) { $r = Invoke-Docker image rm $ref; $out += @(ConvertTo-RedactedText @($r.Output)) }
+      if ((Invoke-Docker image inspect ([string]$Step.target)).ExitCode -eq 0) { return @('failed', "Still present: $($out -join ' ')") }
+      return @('done', 'Deleted.')
+    }
+    'record' {
+      Save-AppsRegistry $settings @(Read-AppsRegistry $settings | Where-Object { [string]$_.project -ne [string]$Step.target })
+      return @('done', 'Removed from the application list.')
+    }
+  }
+  return @('failed', "Unknown step $($Step.kind).")
+}
+
+function Invoke-AppRemovalRequest($Body) {
+  Assert-Confirmed $Body
+  $ctx = Get-AppRemovalContext $Body
+  $view = ConvertTo-AppRemovalView $ctx
+  if ($view.key -ne [string](Get-Field $Body 'key' '')) { Stop-Request 409 'What this removal would change is different now (something changed since the preview). Review it again.' }
+  if (-not $view.canApply) { Stop-Request 409 $(if (@($view.blockers).Count) { (@($view.blockers | ForEach-Object { $_.message }) -join ' ') } else { 'Nothing to remove.' }) }
+  if ($view.typedConfirmation -and [string](Get-Field $Body 'confirmText' '') -ne $view.typedConfirmation) { Stop-Request 400 "Type $($view.typedConfirmation) to confirm the permanent deletion." }
+  $results = New-Object System.Collections.ArrayList
+  $stop = $false; $keepRecord = $false
+  foreach ($s in $view.steps) {
+    if ($s.kind -eq 'record' -and $keepRecord -and -not $stop) { $null = $results.Add([ordered]@{ id = $s.id; kind = $s.kind; label = $s.label; status = 'not-run'; message = 'Kept in the application list so the authentik cleanup can be retried from here.' }); continue }
+    if ($stop) { $null = $results.Add([ordered]@{ id = $s.id; kind = $s.kind; label = $s.label; status = 'not-run'; message = 'Not run because an earlier step failed.' }); continue }
+    $st = 'failed'; $msg = ''
+    try { $r = Invoke-AppRemovalStep $ctx $s; $st = [string]$r[0]; $msg = [string]$r[1] } catch { $st = 'failed'; $msg = $_.Exception.Message }
+    $null = $results.Add([ordered]@{ id = $s.id; kind = $s.kind; label = $s.label; status = $st; message = $msg })
+    if ($s.kind -eq 'authentik' -and $st -eq 'failed') {
+      # The route is gone; remember the unfinished authentik cleanup so the next preview of this application offers it.
+      $keepRecord = $true
+      try {
+        $cfg = Read-IdentityConfig -Settings $ctx.Settings
+        $rec = Get-Prop2 (Get-Prop2 $cfg.authentik 'apps' $null) ([string]$s.target) $null
+        $rec = $(if ($rec) { $rec } else { [pscustomobject]@{} })
+        $rec | Add-Member -NotePropertyName pendingRemoval -NotePropertyValue ([pscustomobject]@{ app = [string]$ctx.App.id; at = (Get-Date).ToUniversalTime().ToString('s') + 'Z'; deleteObjects = [bool]$s.destructive }) -Force
+        Set-IdentityApp $cfg ([string]$s.target) $rec
+        Save-IdentityConfig -Settings $ctx.Settings -Config $cfg
+      } catch { }
+    }
+    # A route, the recovery point or the containers that could not be removed stop everything after them (data is
+    # never deleted while its containers or routes remain). authentik, volumes, folders and images do not.
+    if ($st -eq 'failed' -and $s.kind -in 'recovery-point', 'route', 'containers', 'integration') { $stop = $true }
+  }
+  $script:HealthCache = $null; Clear-StatusMemo
+  $failed = @($results | Where-Object { $_.status -in 'failed', 'not-run' })
+  Write-Audit 'app-removal' "$($ctx.App.id) $($ctx.Operation) data=$($ctx.Options.deleteData) images=$($ctx.Options.deleteImages) auth=$($ctx.Options.removeAuth) $(@($results | ForEach-Object { "$($_.kind)=$($_.status)" }) -join ',')"
+  return [ordered]@{ ok = (-not $failed.Count); operation = $ctx.Operation; app = $view.app; steps = $results.ToArray(); retry = [bool]$failed.Count
+    message = $(if (-not $failed.Count) { "$($view.app.name): $((Get-RemovalOperationInfo)[$ctx.Operation].title.ToLowerInvariant()) completed." } else { "$(@($failed).Count) step(s) did not complete. Nothing that finished is repeated when you retry." }) }
 }
 
 # Archives the record of an obsolete installation: the manager hides it, and nothing on the PC changes (containers,
@@ -7469,6 +7787,8 @@ function Invoke-ApiRoute($Request, $Body) {
     'POST /api/apps/cleanup/plan' { return Get-AppCleanupPlan $Body }
     'POST /api/apps/cleanup' { return Invoke-AppCleanup $Body }
     'POST /api/apps/remove/plan' { return Get-AppRemovePlan $Body }
+    'POST /api/apps/removal/plan' { return Get-AppRemovalPlanRequest $Body }
+    'POST /api/apps/removal/apply' { return Invoke-AppRemovalRequest $Body }
     'POST /api/apps/health' { return Invoke-AppHealthRequest $Body }
     'POST /api/apps/update/preview' { return Invoke-AppUpdatePreview $Body }
     'POST /api/apps/update/apply' { return Invoke-AppUpdateApply $Body }

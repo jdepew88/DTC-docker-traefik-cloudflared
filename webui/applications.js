@@ -202,7 +202,7 @@
       arr(r.warnings).length ? h('div', { class: 'callout warn' }, arr(r.warnings).map((w) => h('p', null, w))) : null,
       h('ul', { class: 'checks' }, arr(r.ownership.keeps).map((k) => checkItem('ok', k))),
       arr(r.plan.traefik.changes).map((ch) => h('div', null, h('p', { class: 'mono small' }, `${ch.action}: ${ch.file}`), U.diffBlock(ch.diff))),
-      arr(r.plan.traefik.issues).length ? h('ul', { class: 'checks' }, arr(r.plan.traefik.issues).map((i) => checkItem(i.Level === 'Error' ? 'err' : 'warn', i.Message))) : null,
+      U.changeFindings(r.plan.context, r.plan.traefik.issues),
       arr(r.plan.cloudflare.actions).length ? h('div', null, h('p', null, h('strong', null, 'Cloudflare')), h('ul', null, arr(r.plan.cloudflare.actions).map((x) => h('li', null, x.summary)))) : null,
       r.plan.backend ? h('p', { class: 'small' }, `Connection test from Traefik's network: ${r.plan.backend.message || r.plan.backend.state}`) : null,
       h('div', null, h('p', null, h('strong', null, 'Sign-in options')), h('ul', { class: 'small' }, arr(r.authentication.options).map((o) => h('li', null, `${o.name}: ${o.state}${o.available ? '' : ' (not available)'}${arr(o.notes).length ? ` — ${arr(o.notes).join(' ')}` : ''}`)))),

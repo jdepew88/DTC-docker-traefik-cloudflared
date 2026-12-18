@@ -125,6 +125,9 @@
         reload(false);
       }) }, icon('terminal'), 'View logs') : null,
       own.key === 'managed' && a.project ? h('a', { class: 'btn small', href: `#apps/${encodeURIComponent(a.project)}` }, icon('settings'), 'Update, back up or remove') : null,
+      // One removal flow for every application DTC installed or publishes (Unpublish / Uninstall / Remove everything).
+      (own.key === 'managed' || arr(a.routes).length) && window.TPMRemoval ? h('button', { type: 'button', class: 'btn small', 'data-action': 'removal', 'aria-label': `Remove ${a.name}`,
+        onclick: () => window.TPMRemoval.open({ id: a.id, name: a.name }, () => reload(true), own.key === 'managed' ? 'uninstall' : 'unpublish') }, icon('trash'), 'Remove…') : null,
       reg && opts.registryActions ? opts.registryActions(reg, regOut, () => reload(true)) : null);
     const hr = view.health[a.id];
     if (hr) {

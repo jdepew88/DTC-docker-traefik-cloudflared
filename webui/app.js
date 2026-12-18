@@ -245,10 +245,9 @@
         h('p', null, plainChip(st.label, st.tone), ' ', plan.backend.message),
         U.gate('expert', arr(plan.backend.evidence).length ? U.technical(arr(plan.backend.evidence), 'Connection test output (redacted)') : null)));
     }
-    const issues = arr(plan.traefik.issues);
-    if (issues.length) {
-      content.append(h('h3', null, 'Validation'), h('ul', { class: 'checks' }, issues.map((i) => U.checkItem(i.Level === 'Error' ? 'err' : 'warn', `${i.Service ? `${i.Service}: ` : ''}${i.Level}`, i.Message))));
-    }
+    // Findings scoped to this change; other services' unchanged findings are collapsed (1.6.1).
+    const findings = U.changeFindings(plan.context, plan.traefik.issues);
+    if (findings) content.append(...findings);
     const changes = arr(plan.traefik.changes);
     const t = h('section', null, h('h3', null, icon('route'), ' Traefik (this PC)'));
     if (!changes.length && !plan.traefik.registryChanged) t.append(h('p', { class: 'muted' }, 'No Traefik changes.'));

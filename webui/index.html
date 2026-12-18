@@ -28,6 +28,7 @@
   <script src="/repositories.js" defer></script>
   <script src="/health.js" defer></script>
   <script src="/overview.js" defer></script>
+  <script src="/removal.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body data-level="intermediate">
@@ -77,6 +78,17 @@
       </header>
       <div id="plan-content" class="dialog-scroll"></div>
       <footer class="dialog-foot" id="plan-foot"></footer>
+    </form>
+  </dialog>
+
+  <dialog id="removal-dialog" class="removal-dialog" aria-labelledby="removal-title">
+    <form method="dialog" class="dialog-body">
+      <header class="dialog-head">
+        <h2 id="removal-title">Remove application</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Close">&times;</button>
+      </header>
+      <div id="removal-content" class="dialog-scroll"></div>
+      <footer class="dialog-foot" id="removal-foot"></footer>
     </form>
   </dialog>
 
