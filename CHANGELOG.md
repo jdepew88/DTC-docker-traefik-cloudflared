@@ -3,6 +3,42 @@
 Versions are the manager version (`ManagerVersion` in `lib\TraefikProxy.psm1`, shown on the Overview and by
 `GET /api/status`). Earlier history is in the Git log.
 
+## 1.6.1 (2026-12-17): application removal and contextual validation
+
+A maintenance release. Upgrading from 1.6.0 (or 1.4.2 / 1.5.0) is a manager-only upgrade: no container is recreated and
+no configuration file is changed. See [docs/app-removal.md](docs/app-removal.md).
+
+- **Remove… on every application row** (Applications): one previewed flow with three operations.
+  - **Unpublish:** the route, the DNS record and tunnel hostname route DTC created, the Cloudflare Access application
+    DTC created and the authentik ForwardAuth are removed. The application keeps running with its data.
+  - **Uninstall:** also removes the containers and DTC's record. Data and images are kept.
+  - **Remove everything:** also deletes, only where chosen, the application's dedicated data (volumes; folders inside
+    its own folder), its unused images and the authentik application and provider DTC created for it.
+- **Ownership is respected.** Only DTC-managed applications can be uninstalled. Integrated, observed and
+  outside-Docker applications can be unpublished only. DTC's stack and the authentik installation are never removed
+  here.
+- **Shared resources stay.** Never removed:
+  - volumes, folders and images another container uses, running or stopped;
+  - folders outside the application folder (media, recordings);
+  - backups and the shared proxy network;
+  - the Cloudflare Tunnel itself (only the hostname's route is removed);
+  - authentik providers another application uses, and authentik's outpost, users, groups and policies.
+- **The preview is exact.** Every resource is marked Remove, Delete permanently, Keep (with the reason) or Do by hand.
+  - A permanent deletion names the volumes and folders and needs the project name typed.
+  - Without a DTC backup, the preview says that deleted data cannot be recovered.
+  - The text follows the detail level.
+- **Partial failures are safe.** Steps run in order: recovery point, routes with Cloudflare, authentik, containers,
+  then the chosen data and images. Each step reports done, skipped, failed or not run. Review again finishes what is
+  left without repeating anything.
+  - authentik being unreachable is reported as a failure, never as success, and its cleanup stays retryable.
+- **Contextual validation in route previews.** A change lists its own findings, marked new or existing.
+  - Errors of other services stay visible, because they block every change.
+  - Other services' unchanged findings are collapsed. Before, removing one route listed every warning of the
+    deployment.
+  - Generic reminders are labelled Reminder.
+- **Tests:** Test-AppRemoval (live behind a new test Docker guard that refuses any change outside the test) and
+  Test-RemovalBrowser.
+
 ## 1.6.0 (2026-12-16): interface consolidation
 
 Includes 1.5.0, which was never installed separately. Upgrading from 1.4.2 or 1.5.0 is a manager-only upgrade

@@ -37,6 +37,7 @@
   const ICONS = {
     network: ['M9 2h6v5H9z', 'M2 17h6v5H2z', 'M16 17h6v5h-6z', 'M12 7v5', 'M5 17v-2a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v2'], layers: ['m12 2 10 5-10 5L2 7z', 'm2 12 10 5 10-5', 'm2 17 10 5 10-5'],
     pause: ['M8 5v14', 'M16 5v14'], play: ['m7 4 13 8-13 8z'], wrench: ['M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z'],
+    trash: ['M3 6h18', 'M8 6V4h8v2', 'M19 6l-1 14H6L5 6', 'M10 11v6', 'M14 11v6'],
     check: ['M20 6 9 17l-5-5'], 'check-double': ['M18 6 7 17l-5-5', 'm22 10-7.5 7.5L13 16'], x: ['M18 6 6 18', 'M6 6l12 12'],
     alert: ['M12 9v4', 'M12 17h.01', 'M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'],
     info: ['M12 16v-4', 'M12 8h.01', 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0z'], clock: ['M12 6v6l4 2', 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0z'],
@@ -319,6 +320,27 @@
     });
   }
 
+  // Validation findings of one service change (lib\AppRemoval.psm1 Split-ChangeFindings): the change's own findings
+  // first (new or existing); errors of other services are never hidden (they block every change); findings the change
+  // causes elsewhere are listed; the unchanged findings of other services are collapsed. Without a context (older
+  // server) the full list is shown as before.
+  function changeFindings(context, fallbackIssues) {
+    const L = window.TPMLogic;
+    if (!context) {
+      const issues = arr(fallbackIssues);
+      return issues.length ? [h('h3', null, 'Validation'), h('ul', { class: 'checks' }, issues.map((i) => checkItem(i.Level === 'Error' ? 'err' : 'warn', `${i.Service ? `${i.Service}: ` : ''}${i.Level}`, i.Message)))] : null;
+    }
+    const g = L.changeFindingGroups(context);
+    const item = (i) => checkItem(L.changeFindingTone(i), L.changeFindingLabel(i), i.message);
+    const out = [];
+    if (g.change.length) out.push(h('h3', null, 'Findings for this change'), h('ul', { class: 'checks', 'data-findings': 'change' }, g.change.map(item)));
+    if (g.resolved) out.push(h('p', { class: 'small muted', 'data-findings': 'resolved' }, `This change resolves ${g.resolved} existing finding${g.resolved === 1 ? '' : 's'}.`));
+    if (g.blocking.length) out.push(h('div', { class: 'callout err', 'data-findings': 'blocking' }, h('p', null, h('strong', null, 'Existing errors in other services block every change until they are fixed on Published Services.')), h('ul', { class: 'checks' }, g.blocking.map(item))));
+    if (g.introduced.length) out.push(h('h3', null, 'Effects on other services'), h('ul', { class: 'checks', 'data-findings': 'introduced' }, g.introduced.map(item)));
+    if (g.unchanged.length) out.push(h('details', { class: 'other-findings', 'data-findings': 'unchanged' }, h('summary', null, `${g.unchanged.length} existing finding${g.unchanged.length === 1 ? '' : 's'} about other services, not affected by this change`), h('ul', { class: 'checks' }, g.unchanged.map(item))));
+    return out.length ? out : null;
+  }
+
   // --- Copy and overflow menus ------------------------------------------------------------------------------------------
   function copyButton(value, label, { text = 'Copy', compact = false } = {}) {
     return h('button', { type: 'button', class: `btn small ${compact ? 'ghost icon-only' : ''}`.trim(), 'aria-label': `Copy ${label}`, title: `Copy ${label}`,
@@ -373,6 +395,6 @@
     getLevel, setLevel, onLevelChange, atLeast, getTheme, setTheme, gate, gateSpan, beginnerOnly,
     catalog, loadCatalog, topicLinks, help, field, output, diffBlock, kv, technical,
     setReviewScope, reviewPanel, isReviewed, topology, openDialog, wireDialogs, confirmDialog,
-    copyButton, endpoint, menuButton, closeOpenMenu,
+    copyButton, endpoint, menuButton, closeOpenMenu, changeFindings,
   };
 })();

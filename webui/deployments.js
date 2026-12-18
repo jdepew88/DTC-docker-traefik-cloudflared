@@ -316,6 +316,8 @@
   }
 
   async function removeFlow(a, reload) {
+    // 1.6.1: the consolidated removal dialog (routes, Cloudflare, authentik, containers, data and images in one preview).
+    if (window.TPMRemoval) { await window.TPMRemoval.open({ id: `dtc:${a.project}`, name: L.instanceTitle(a) }, reload, 'uninstall'); return; }
     let inv = null;
     try { inv = await api('POST', '/api/apps/remove/plan', { project: a.project }); } catch (x) { toast(x.message, true); return; }
     const vols = h('input', { type: 'checkbox', id: 'rm-vols', disabled: !inv.dataDeletionAllowed }); const files = h('input', { type: 'checkbox', id: 'rm-files', disabled: !inv.createdByManager });

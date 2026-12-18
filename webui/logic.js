@@ -1125,6 +1125,60 @@
     return { tone, text: a.text };
   }
 
+  // --- Application removal (1.6.1) -----------------------------------------------------------------------------------
+  // What each item of a removal preview does, as a chip: removed, permanently deleted, kept, to do by hand, not checked.
+  const rmArr = (v) => (Array.isArray(v) ? v : []);
+  const REMOVAL_ACTIONS = {
+    remove: ['Remove', 'warn'], delete: ['Delete permanently', 'err'], keep: ['Keep', 'ok'], manual: ['Do by hand', 'info'], blocked: ['Not checked', 'neutral'],
+  };
+  function removalActionChip(action, permanent) {
+    const a = REMOVAL_ACTIONS[action] || [String(action || ''), 'neutral'];
+    return { label: action === 'delete' && permanent === false ? 'Delete' : a[0], tone: action === 'delete' && permanent === false ? 'warn' : a[1] };
+  }
+  const REMOVAL_STEP = { done: ['Done', 'ok'], skipped: ['Skipped', 'neutral'], failed: ['Failed', 'err'], 'not-run': ['Not run', 'warn'] };
+  function removalStepChip(status) { const s = REMOVAL_STEP[status] || [String(status || ''), 'neutral']; return { label: s[0], tone: s[1] }; }
+  // Counts for the dialog's summary line (what is removed, permanently deleted and kept).
+  function removalCounts(plan) {
+    const out = { remove: 0, delete: 0, keep: 0, manual: 0, blocked: 0 };
+    for (const s of rmArr(plan && plan.sections)) for (const i of rmArr(s.items)) if (out[i.action] !== undefined) out[i.action] += 1;
+    return out;
+  }
+  // The apply button is enabled only for a plan without blockers, after the review box is ticked and, for a permanent
+  // deletion, after the exact project name is typed.
+  function removalCanApply(plan, reviewed, typed) {
+    if (!plan || !plan.canApply || !reviewed) return false;
+    if (plan.typedConfirmation) return String(typed || '').trim() === plan.typedConfirmation;
+    return true;
+  }
+  // The label of the apply button for an operation.
+  function removalVerb(operation) { return ({ unpublish: 'Unpublish', uninstall: 'Uninstall', everything: 'Remove everything' })[operation] || 'Remove'; }
+  // Which operation the dialog opens with: the requested one when it is available, else the first available one.
+  function removalDefaultOperation(operations, requested) {
+    const list = rmArr(operations);
+    const want = list.find((o) => o.id === requested && o.available);
+    if (want) return want.id;
+    const first = list.find((o) => o.available);
+    return first ? first.id : (requested || 'unpublish');
+  }
+  // Findings of one service change for the preview (Split-ChangeFindings): this change's own findings, errors of other
+  // services (they block every change and are never hidden), findings of other services the change introduces, and the
+  // unchanged findings of other services (collapsed).
+  const GUIDANCE = /^(The container .+ must be attached|The Windows app must listen)/;
+  function changeFindingGroups(context) {
+    const c = context || {};
+    const tag = (i) => Object.assign({}, i, { guidance: GUIDANCE.test(i.message || '') });
+    const others = rmArr(c.others).map(tag);
+    return {
+      change: rmArr(c.change).map(tag),
+      resolved: Number(c.resolved) || 0,
+      blocking: others.filter((i) => i.level === 'Error'),
+      introduced: others.filter((i) => i.level !== 'Error' && !i.preExisting),
+      unchanged: others.filter((i) => i.level !== 'Error' && i.preExisting),
+    };
+  }
+  function changeFindingTone(i) { return i.level === 'Error' ? 'err' : (i.guidance || i.level === 'Info') ? 'neutral' : 'warn'; }
+  function changeFindingLabel(i) { return `${i.service ? `${i.service}: ` : ''}${i.level === 'Error' ? 'Error' : i.guidance ? 'Reminder' : i.level === 'Info' ? 'Note' : 'Warning'}${i.preExisting === false ? ' (new)' : ''}`; }
+
   return {
     ROUTING_STATES, routingState, routingEvidence, endpointAudience, endpointKind, ROUTING_HELP, routingHelp, journeyPath,
     DEPLOYMENT_STATES, deploymentState, statusTone, serviceGroups, terminationText, healthText, shortImage, roleSource, catalogInstallState, instanceTitle,
@@ -1148,5 +1202,6 @@
     serviceReachability, authPolicyRows, REACH_TEXT, dashboardReach,
     suggestSubdomain, resolveHostnameInput, diagnosticTone,
     NAV_GROUPS, NAV_HUBS, navHubFor, navTabFor, navTabs,
+    REMOVAL_ACTIONS, removalActionChip, removalStepChip, removalCounts, removalCanApply, removalVerb, removalDefaultOperation, changeFindingGroups, changeFindingTone, changeFindingLabel,
   };
 });
